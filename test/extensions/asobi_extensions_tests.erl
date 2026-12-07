@@ -29,6 +29,7 @@ extensions_test_() ->
         fun reserved_core_wire_prefix_refused/0,
         fun claiming_outside_the_owned_set_refused/0,
         fun a_queue_is_derived_from_the_worker_that_declares_it/0,
+        fun shigoto_workers/0,
         fun a_table_is_derived_from_the_schema_that_declares_it/0,
         fun a_typo_in_owns_queues_is_caught/0,
         fun a_derived_queue_matches_its_own_owns/0,
@@ -734,6 +735,16 @@ a_requires_must_be_a_list_of_atoms() ->
 
 %% The schema and the worker are part of the fixture because table and queue
 %% claims are derived from them, exactly as a real extension's are.
+shigoto_workers() ->
+    ok = asobi_fixture_app:install(
+        ?MINIMAL,
+        [asobi_fixture_minimal_extension, asobi_fixture_quests_job, asobi_fixture_perform_only],
+        []
+    ),
+    ?assertEqual(
+        [asobi_broadcast_worker, asobi_fixture_quests_job], asobi_extensions:shigoto_workers()
+    ).
+
 install(?QUESTS) ->
     ok = asobi_fixture_app:install(
         ?QUESTS,
