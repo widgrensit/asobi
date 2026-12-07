@@ -13,7 +13,7 @@ setup() ->
         _ -> ets:delete_all_objects(?TAB)
     end,
     meck:new(kura_db, [passthrough, no_link]),
-    meck:expect(kura_db, query, fun(_Repo, SQL, Params) ->
+    meck:expect(kura_db, query, fun(_Repo, SQL, Params, _Shown) ->
         ets:insert(?TAB, {iolist_to_binary(SQL), Params}),
         #{rows => [#{games_played => 1}]}
     end),
@@ -70,10 +70,14 @@ conflict_target() ->
 %% Nothing the caller supplies is interpolated: the id is $1, never text.
 values_are_parameters() ->
     {ok, _} = increment(),
-    [{SQL, Params}] = ets:tab2list(?TAB),
+    [{<<SQL/binary>>, Params}] = ets:tab2list(?TAB),
     ?assertEqual([~"p1", 1, 2], Params),
     ?assertEqual(nomatch, binary:match(SQL, ~"p1")),
     contains(SQL, ~"$1").
+
+-spec text_delta() -> dynamic().
+text_delta() ->
+    #{wins => ~"1"}.
 
 unknown_field() ->
     ?assertEqual(
@@ -85,7 +89,7 @@ unknown_field() ->
 non_integer_delta() ->
     ?assertEqual(
         {error, {not_an_integer_delta, wins, ~"1"}},
-        asobi_repo:increment(asobi_player_stats, #{player_id => ~"p1"}, #{wins => ~"1"})
+        asobi_repo:increment(asobi_player_stats, #{player_id => ~"p1"}, text_delta())
     ),
     ?assertEqual([], ets:tab2list(?TAB)).
 

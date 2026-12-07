@@ -308,7 +308,11 @@ createdb my_game_dev
 Create `config/sys.config`. asobi is hosted by Nova, so Nova needs to be told
 to bootstrap the `asobi` application, which plugins to run, and which `pg`
 scopes to register. `shigoto` (background jobs) needs to know which DB pool to
-use, and `kura` needs the connection details and its dialect.
+use and which modules may run as workers, and `kura` needs the connection
+details and its dialect. shigoto does not start without `workers`; list
+`asobi_broadcast_worker` and any worker of your own. asobi adds the workers of
+the extensions it finds when it starts, so they need not be listed, but their
+queues do: shigoto starts a queue only when it is configured.
 
 The plugin list below mirrors the one the shipped release uses
 (`config/prod_sys.config.src`). The order matters: the body cap runs before
@@ -351,8 +355,10 @@ a flood is shed before any external call.
     ]},
     {shigoto, [
         {pool, asobi_repo},
+        {workers, [asobi_broadcast_worker]},
         {poll_interval, 200},
-        {queues, [{~"default", 10}]}
+        {queues, [{~"default", 10}]},
+        {fanout_queues, [{~"broadcast", 5, #{window => 120}}]}
     ]},
     {asobi, [
         {game_modes, #{

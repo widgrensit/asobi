@@ -98,6 +98,7 @@
     ]},
     {shigoto, [
         {pool, asobi_repo},
+        {workers, [asobi_broadcast_worker]},
         {poll_interval, 500},
         {queues, [
             {~"default", 10}
