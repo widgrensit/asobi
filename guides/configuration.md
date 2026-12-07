@@ -998,9 +998,19 @@ Database configuration is under the `kura` application key:
 
 ```erlang
 {shigoto, [
-    {pool, asobi_repo}
+    {pool, asobi_repo},
+    {workers, [asobi_broadcast_worker]},
+    {queues, [{~"default", 10}]},
+    {fanout_queues, [{~"broadcast", 5, #{window => 120}}]}
 ]}
 ```
+
+shigoto runs a job only when its worker is in `workers`. It does not start
+without `workers`, and refuses `[]` while it has queues. List `asobi_broadcast_worker` and your
+own workers. asobi adds the `shigoto_worker` modules of every installed
+extension when it starts; their queues still have to be configured here, and
+one that is not is logged as `shigoto_queue_not_configured`. The `broadcast`
+fanout queue carries session revocation to every node.
 
 ## Full example (Erlang sys.config)
 
@@ -1016,7 +1026,10 @@ Database configuration is under the `kura` application key:
         {pool_size, 20}
     ]},
     {shigoto, [
-        {pool, asobi_repo}
+        {pool, asobi_repo},
+        {workers, [asobi_broadcast_worker]},
+        {queues, [{~"default", 10}]},
+        {fanout_queues, [{~"broadcast", 5, #{window => 120}}]}
     ]},
     {asobi, [
         {rate_limits, #{

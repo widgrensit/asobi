@@ -526,7 +526,7 @@ upgrade takes effect without waiting for every live match VM to end.
 |---|---|---|
 | Migrations | `application:get_key(App, modules)`, matched on `m<14 digits>_` | nothing |
 | Schemas | Same module list, filtered by "exports `table/0` and `fields/0`" | nothing |
-| Background jobs | Nothing at all. The job row names the worker module | nothing |
+| Background jobs | Same module list, filtered by `-behaviour(shigoto_worker)`, added to shigoto's `workers` at boot | the host configures the queue |
 | Domain logic | Nothing. They are modules; other code calls them | nothing |
 | RPC handlers | Cannot be inferred | `rpc/0` |
 | Lua namespace | Cannot be inferred | `lua/0` |
