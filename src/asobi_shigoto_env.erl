@@ -26,12 +26,12 @@ split deployment may leave a queue to the others.
 
 -include_lib("kernel/include/logger.hrl").
 
--export([apply/0]).
+-export([apply/0, workers/0]).
 
 -doc "Add the derived workers to shigoto's `workers` and report unconfigured queues.".
 -spec apply() -> ok.
 apply() ->
-    Derived = asobi_extensions:shigoto_workers(),
+    Derived = workers(),
     Configured = shigoto_config:workers(),
     case Derived -- Configured of
         [] ->
@@ -50,6 +50,20 @@ apply() ->
         not lists:member(Queue, Queues)
     ],
     ok.
+
+-doc """
+Every shigoto worker this node can run: core's, and each installed
+extension's, as `asobi_extension_reserved:workers/1` finds them.
+""".
+-spec workers() -> [module()].
+workers() ->
+    Extensions = [
+        Worker
+     || #{app := App} <- asobi_extensions:resolve(),
+        {ok, [_ | _] = Modules} <- [application:get_key(App, modules)],
+        Worker <- asobi_extension_reserved:workers(Modules)
+    ],
+    ordsets:from_list(asobi_extension_reserved:core_workers() ++ Extensions).
 
 -spec queue(module()) -> binary().
 queue(Worker) ->

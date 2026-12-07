@@ -2,8 +2,6 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([shigoto_workers/0]).
-
 shipped_configs_test_() ->
     [
         {File, fun() ->
@@ -26,21 +24,28 @@ behaviour_test() ->
 core_workers_test() ->
     ?assertEqual([asobi_broadcast_worker], asobi_extension_reserved:core_workers()).
 
+workers_test() ->
+    installed(fun() ->
+        ?assertEqual(
+            [asobi_broadcast_worker, asobi_fixture_quests_job], asobi_shigoto_env:workers()
+        )
+    end).
+
 extend_test() ->
     Env = [
         {workers, [asobi_broadcast_worker, host_worker]},
         {queues, [{~"default", 1}]},
         {fanout_queues, [{~"broadcast", 1, #{}}]}
     ],
-    ok = meck:new(asobi_extensions, [passthrough, no_link]),
-    ok = meck:expect(asobi_extensions, shigoto_workers, fun ?MODULE:shigoto_workers/0),
     ok = logger:add_handler(asobi_fixture_log, asobi_fixture_log_handler, #{
         level => all, config => #{pid => self()}
     }),
     try
-        Workers = with_env(Env, fun() ->
-            ok = asobi_shigoto_env:apply(),
-            shigoto_config:workers()
+        Workers = installed(fun() ->
+            with_env(Env, fun() ->
+                ok = asobi_shigoto_env:apply(),
+                shigoto_config:workers()
+            end)
         end),
         ?assertEqual([asobi_broadcast_worker, asobi_fixture_quests_job, host_worker], Workers),
         ?assertMatch(
@@ -48,31 +53,35 @@ extend_test() ->
             logged(~"shigoto_queue_not_configured")
         )
     after
-        _ = logger:remove_handler(asobi_fixture_log),
-        meck:unload(asobi_extensions)
+        _ = logger:remove_handler(asobi_fixture_log)
     end.
 
 keep_configured_test() ->
-    Env = [
-        {workers, [host_worker, asobi_fixture_quests_job, asobi_broadcast_worker]}, {queues, []}
-    ],
-    ok = meck:new(asobi_extensions, [passthrough, no_link]),
-    ok = meck:expect(asobi_extensions, shigoto_workers, fun ?MODULE:shigoto_workers/0),
-    try
-        ?assertEqual(
-            [host_worker, asobi_fixture_quests_job, asobi_broadcast_worker],
+    Configured = [host_worker, asobi_fixture_quests_job, asobi_broadcast_worker],
+    Env = [{workers, Configured}, {queues, []}],
+    ?assertEqual(
+        Configured,
+        installed(fun() ->
             with_env(Env, fun() ->
                 ok = asobi_shigoto_env:apply(),
                 shigoto_config:workers()
             end)
-        )
-    after
-        meck:unload(asobi_extensions)
-    end.
+        end)
+    ).
 
--spec shigoto_workers() -> [module()].
-shigoto_workers() ->
-    [asobi_broadcast_worker, asobi_fixture_quests_job].
+installed(Run) ->
+    asobi_extensions:reset(),
+    ok = asobi_fixture_app:install(
+        asobi_fixture_minimal,
+        [asobi_fixture_minimal_extension, asobi_fixture_quests_job, asobi_fixture_perform_only],
+        []
+    ),
+    try
+        Run()
+    after
+        asobi_fixture_app:uninstall(asobi_fixture_minimal),
+        asobi_extensions:reset()
+    end.
 
 logged(Msg) ->
     receive

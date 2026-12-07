@@ -46,7 +46,6 @@ surfaces with Nova's crash context rather than a legible asobi error.
 -export([resolve/0, check/0, validate/1, describe/1, sup_specs/1, error_codes/0]).
 -export([rpc_methods/0, lua_bindings/0, ops_action/2, is_webhook_path/1]).
 -export([emit/4]).
--export([shigoto_workers/0]).
 -ifdef(TEST).
 -export([reset/0]).
 -endif.
@@ -437,21 +436,6 @@ modules(App) ->
         {ok, Modules} -> Modules;
         undefined -> []
     end.
-
--doc """
-Every shigoto worker this node can run: core's, and each installed
-extension's, as `asobi_extension_reserved:workers/1` finds them.
-""".
--spec shigoto_workers() -> [module()].
-shigoto_workers() ->
-    ordsets:from_list(
-        asobi_extension_reserved:core_workers() ++
-            [
-                Worker
-             || #{app := App} <- resolve(),
-                Worker <- asobi_extension_reserved:workers(modules(App))
-            ]
-    ).
 
 deps(App) ->
     case application:get_key(App, applications) of
