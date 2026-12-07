@@ -13,7 +13,7 @@ setup() ->
         _ -> ets:delete_all_objects(?TAB)
     end,
     meck:new(kura_db, [passthrough, no_link]),
-    meck:expect(kura_db, query, fun(_Repo, SQL, Params) ->
+    meck:expect(kura_db, query, fun(_Repo, SQL, Params, _Shown) ->
         ets:insert(?TAB, {iolist_to_binary(SQL), Params}),
         #{rows => [#{games_played => 1}]}
     end),
