@@ -129,6 +129,11 @@ If we go dark, someone is likely to pick up maintenance. Watch:
 The hosted asobi.dev Cloud closed in 2026. It ran the same `asobi` library
 published here, so nothing it offered is missing from this repository.
 
+Data from the hosted service is kept, encrypted, until 15 January 2027 and
+deleted then. Until that date a former customer can ask `hello@asobi.dev` for
+an export of their environments: a PostgreSQL dump they can restore into a
+self-hosted node.
+
 ## Questions
 
 Open an issue, post in the Discord `#operations` channel, or email
