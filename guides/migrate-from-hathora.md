@@ -286,8 +286,7 @@ Shut Hathora down.
 
 ## Deploy story
 
-asobi runs anywhere Docker runs. The managed version is
-[asobi.dev/cloud](https://asobi.dev/cloud), the same open-source core.
+asobi runs anywhere Docker runs. See [Self-hosting](self-hosting.md).
 
 A single node holds 3,000-7,000 concurrent WebSocket connections in
 measurement, at 4.4ms p50 round-trip with 3,500 of them - see

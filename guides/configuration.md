@@ -743,8 +743,7 @@ can and cannot do.
 
 A managed environment takes a second kind of ops credential: a short-lived,
 env-scoped token minted by a control plane after it has authenticated the tenant
-and checked they own this environment. Self-hosting needs none of this, and
-[Cloud](cloud.md#the-console) walks the handoff end to end.
+and checked they own this environment. Self-hosting needs none of this.
 
 ```erlang
 {ops_token_secret, ~"${ASOBI_OPS_TOKEN_SECRET}"},
