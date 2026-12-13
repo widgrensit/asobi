@@ -52,7 +52,8 @@ players offline. On success the node logs `console_enabled`.
 
 "Nothing that can sign in" means neither credential. A managed environment
 configures no `ops_secret` on purpose and passes this check on
-`ops_token_secret` + `env_id` instead - see [Cloud](cloud.md#the-console).
+`ops_token_secret` + `env_id` instead - see
+[Configuration](configuration.md#minted-tokens-managed-environments).
 
 The compose fragment, matching the production compose in
 [Self-hosting](self-hosting.md):
@@ -390,8 +391,6 @@ front of more than one node. Make the route sticky.
 - [REST API](rest-api.md#ops) - the per-route ops reference.
 - [Configuration](configuration.md#operator-console) - every console key.
 - [Self-hosting](self-hosting.md) - the production compose this fits into.
-- [Cloud](cloud.md#the-console) - how a managed environment reaches this
-  without an operator secret.
 - [Clustering](clustering.md) - what is per node.
 - [Extensions](extensions.md) - declaring an operator action.
 - [Extending the operator console](console-extensions.md) - adding screens for
