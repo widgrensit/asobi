@@ -344,16 +344,6 @@ single wedged shard shows up as a fraction of players timing out, and
 
 Full event list in [Observability](observability.md).
 
-## The managed cloud does not have this
-
-[asobi cloud](cloud.md) is WebSocket-only and will stay that way until its
-network topology changes: Hetzner load balancers forward tcp/http/https only, and
-the ingress masquerades the client address, so a datagram plane cannot be exposed
-there at all.
-
-Self-host and cloud diverge on transport for the first time. Stated here rather
-than left for a reader to discover.
-
 ## Further reading
 
 - [Configuration](configuration.md#the-datagram-gateway) - every variable.

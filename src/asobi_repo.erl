@@ -89,7 +89,7 @@ reload(Schema, Record) -> kura_repo_worker:reload(?MODULE, Schema, Record).
 -spec transaction(fun()) -> term().
 transaction(Fun) -> kura_repo_worker:transaction(?MODULE, Fun).
 
--spec multi(term()) -> {ok, map()} | {error, atom(), term(), map()}.
+-spec multi(kura_multi:t()) -> {ok, map()} | {error, atom(), term(), map()}.
 multi(M) -> kura_repo_worker:multi(?MODULE, M).
 
 -spec preload(module(), map() | [map()], [atom()]) -> map() | [map()].

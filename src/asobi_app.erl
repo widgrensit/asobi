@@ -63,6 +63,7 @@ start_gateway() ->
 %% no extensions, and running any of it there is either a crash or a connection to
 %% a database the role is specifically built not to hold credentials for.
 start_engine() ->
+    asobi_shigoto_env:apply(),
     register_lua_game_modes(),
     report_extensions(),
     case kura_migrator:migrate(asobi_repo) of

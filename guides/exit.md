@@ -13,12 +13,7 @@ you should not have to trust us.
    change we will fork our own project under a new name rather than take
    Apache-2.0 away from you.
 2. **No closed core.** Every feature in the public repository is the feature
-   you run. Our commercial cloud runs the same `asobi` library published here.
-   It is a different release build - `ghcr.io/widgrensit/asobi_engine`, which
-   fetches its Lua as a bundle rather than reading a mounted directory - so the
-   artefact is not byte-identical to `ghcr.io/widgrensit/asobi:latest`, but the
-   game code behind it is the code in this repository. There is no feature the
-   cloud has and this repository does not. See [Cloud](cloud.md).
+   you run. There is no hosted edition with extra features.
 3. **Public images mirrored.** Published to GitHub Container Registry under
    `ghcr.io/widgrensit/*`. GHCR is free to pull without authentication, and you
    can mirror to your own registry.
@@ -129,18 +124,15 @@ If we go dark, someone is likely to pick up maintenance. Watch:
 - The `#operations` channel on the [Discord](https://discord.gg/vYSfYYyXpu)
 - The Erlang Forum (`erlangforums.com`), `#gamedev`
 
-## What is not covered here
+## The hosted service
 
-This page covers the open-source node. The commercial `asobi.dev` cloud is a
-separate layer, described in [Cloud](cloud.md). If we shut the managed service
-down, we commit to:
+The hosted asobi.dev Cloud closed in 2026. It ran the same `asobi` library
+published here, so nothing it offered is missing from this repository.
 
-- 60 days' notice minimum, in writing
-- an export of your data, your scripts and your PostgreSQL dump in a form you
-  can self-host
-- best-effort migration help through the shutdown date
-
-The open-source side stays open source regardless.
+Data from the hosted service is kept, encrypted, until 15 January 2027 and
+deleted then. Until that date a former customer can ask `hello@asobi.dev` for
+an export of their environments: a PostgreSQL dump they can restore into a
+self-hosted node.
 
 ## Questions
 
