@@ -142,7 +142,7 @@ engine_refuses_other_version_test() ->
 %% --- Helpers ---
 
 answer(Socket, Secret) ->
-    {ok, Greeting} = gen_tcp:recv(Socket, asobi_dgram_link:greeting_size(), 2000),
+    {ok, <<Greeting/binary>>} = gen_tcp:recv(Socket, asobi_dgram_link:greeting_size(), 2000),
     {ok, Answer, _GatewayVersion} = asobi_dgram_link:answer(Greeting, Secret),
     {ok, Answer}.
 
