@@ -316,6 +316,11 @@ repository with `docker build --target gateway`. The credentials are not in that
 container because the driver that would read them is not in it. `ASOBI_ROLE`
 still works for deployments already using it, and still carries the old flaw.
 
+**Amended 2026-12-15 by ADR 0024: the gateway's source is its own package.** The
+application moved to widgrensit/asobi_dgram_gw and asobi takes it from Hex, because
+an application under `apps/` could not be a dependency of the published asobi
+package. The release and image above are still built from this repository.
+
 **Deploying decision 14's two roles requires a shared network namespace.** The
 gateway binds its engine link on loopback, so two containers on a network cannot
 reach each other over it. The roles therefore run as a sidecar or a single pod,
