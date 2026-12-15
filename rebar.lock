@@ -1,5 +1,6 @@
 {"1.2.0",
-[{<<"cowboy">>,{pkg,<<"cowboy">>,<<"2.21.0">>},1},
+[{<<"asobi_dgram_gw">>,{pkg,<<"asobi_dgram_gw">>,<<"0.1.0">>},0},
+ {<<"cowboy">>,{pkg,<<"cowboy">>,<<"2.21.0">>},1},
  {<<"cowlib">>,{pkg,<<"cowlib">>,<<"2.22.0">>},2},
  {<<"erlydtl">>,{pkg,<<"erlydtl">>,<<"0.14.0">>},1},
  {<<"jhn_stdlib">>,{pkg,<<"jhn_stdlib">>,<<"5.11.2">>},1},
@@ -21,6 +22,7 @@
  {<<"thoas">>,{pkg,<<"thoas">>,<<"1.2.1">>},1}]}.
 [
 {pkg_hash,[
+ {<<"asobi_dgram_gw">>, <<"B706827F200773433F242990A616E04B778B1D8A15DEF8B2E3613540E3BB884D">>},
  {<<"cowboy">>, <<"16BEFCB9B60E81119C2AA5864D33B1494855138C71A2D0C95E4D878D850FDE71">>},
  {<<"cowlib">>, <<"ED32663B11E0B96C4FC2E7D42CF627CD095F006E78A24D0C6B98A91F2E532CD3">>},
  {<<"erlydtl">>, <<"964B2DC84F8C17ACFAA69C59BA129EF26AC45D2BA898C3C6AD9B5BDC8BA13CED">>},
@@ -42,6 +44,7 @@
  {<<"telemetry_registry">>, <<"701576890320BE6428189BFF963E865E8F23E0FF3615EADE8F78662BE0FC003C">>},
  {<<"thoas">>, <<"19A25F31177A17E74004D4840F66D791D4298C5738790FA2CC73731EB911F195">>}]},
 {pkg_hash_ext,[
+ {<<"asobi_dgram_gw">>, <<"2972B4A160EEFC65BA376602F6D03F5E17C0D6E02F020E95F2C9460AFD7FC668">>},
  {<<"cowboy">>, <<"90B4D6FE91806054538349DBEABCAC86315A3FDAEC4EB491F5445259668398F6">>},
  {<<"cowlib">>, <<"B1EA5995D8F1AB5086AE7AFE710C2075C7872C7E1ACAF45DD0DB7595E900C0FC">>},
  {<<"erlydtl">>, <<"D80EC044CD8F58809C19D29AC5605BE09E955040911B644505E31E9DD8143431">>},

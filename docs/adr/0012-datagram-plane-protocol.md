@@ -268,7 +268,7 @@ transform fields unconditionally and re-sends `hello`. Any WebSocket reconnect r
 on the datagram plane.** That is what makes a browser's permanent exclusion an asymmetry rather
 than a wound, and what makes an SDK never shipping the carrier a legitimate permanent end state.
 
-**14. Process shape.** A separate release and image: `asobi_dgram_gw_sup` (one_for_one) over a
+**14. Process shape.** (Its source is a package of its own since ADR 0024.) A separate release and image: `asobi_dgram_gw_sup` (one_for_one) over a
 table owner, a receiver per `SO_REUSEPORT` shard, a sender owning the send socket, one upstream
 channel process, a reaper, a canary and a limiter. Pure modules for the codec and the slot
 allocator, unit-tested with no process. Shard count is fixed at boot: adding or removing a socket
