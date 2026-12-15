@@ -21,6 +21,9 @@ start(_StartType, _StartArgs) ->
     %% from the published image, which is configured by environment variables
     %% rather than by a sys.config nobody using that image can edit.
     asobi_dgram_env:apply(),
+    %% The engine's own datagram keys. asobi_dgram_env reads only what the
+    %% gateway needs too (ADR 0024).
+    asobi_dgram_engine_env:apply(),
     setup_telemetry(),
     asobi_error:register_handler(),
     case asobi_dgram_gw_sup:enabled() of
@@ -64,6 +67,7 @@ start_gateway() ->
 %% a database the role is specifically built not to hold credentials for.
 start_engine() ->
     asobi_shigoto_env:apply(),
+    _ = asobi_dgram_engine_env:check_pose_carrier(),
     register_lua_game_modes(),
     report_extensions(),
     case kura_migrator:migrate(asobi_repo) of
