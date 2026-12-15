@@ -24,10 +24,26 @@ guide="$repo_root/guides/observability.md"
   exit 1
 }
 
+# The datagram plane's events are emitted by the asobi_dgram_gw package (ADR
+# 0024), so its source is scanned too: from _build when deps are fetched, else
+# the locked version's tarball from repo.hex.pm, so this job needs no Erlang.
+gw_src="$repo_root/_build/default/lib/asobi_dgram_gw/src"
+if [ ! -d "$gw_src" ]; then
+  gw_vsn="$(grep -oE '\{pkg,<<"asobi_dgram_gw">>,<<"[^"]+">>\}' "$repo_root/rebar.lock" |
+    sed 's/.*,<<"//; s/">>}//')"
+  [ -n "$gw_vsn" ] || {
+    echo "asobi_dgram_gw not found in rebar.lock" >&2
+    exit 1
+  }
+  gw_tmp="$(mktemp -d)"
+  trap 'rm -rf "$gw_tmp"' EXIT
+  curl -fsSL "https://repo.hex.pm/tarballs/asobi_dgram_gw-$gw_vsn.tar" |
+    tar -xO contents.tar.gz | tar -xz -C "$gw_tmp"
+  gw_src="$gw_tmp/src"
+fi
+
 # Emitted: every [asobi, domain, event] literal in the source, as dotted names.
-# Both trees: the datagram plane's events live in the gateway application, which
-# ships as a release of its own (asobi#513).
-emitted="$(grep -rhoE '\[asobi, [a-z_]+, [a-z_]+\]' "$repo_root/src" "$repo_root/apps" --include=*.erl |
+emitted="$(grep -rhoE '\[asobi, [a-z_]+, [a-z_]+\]' "$repo_root/src" "$gw_src" --include=*.erl |
   sed 's/\[asobi, /asobi./; s/, /./; s/\]//' | sort -u)"
 
 # Documented: the same dotted names inside the guide's code blocks.

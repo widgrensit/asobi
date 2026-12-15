@@ -69,9 +69,45 @@ application and rebar3_hex leaves it out of the package's requirements.
   asobi. A mismatched link shows up only as `link_error` telemetry. Two
   follow-ups would make it fail loudly: a protocol version in the link's auth
   exchange, refused on mismatch, and a check that both images carry the same
-  version.
+  version. (Done in asobi_dgram_gw 1.0; see the amendment below.)
 - `asobi_dgram_env` still parses keys only the engine reads (`dgram_gateway`,
   `dgram_endpoint`, `binary_wire`, `dgram_pose`, and the pose carrier check).
   Moving those setters into asobi, beside `asobi_console_env`, would leave the
   gateway parsing only `role`, `dgram` and `dgram_link_secret`. Both can run
-  during the move, because a configured key always wins.
+  during the move, because a configured key always wins. (Done in
+  asobi_dgram_gw 1.0; see the amendment below.)
+
+## Amendment: asobi_dgram_gw 1.0 (2026-12-15)
+
+Both follow-ups above, released together as asobi_dgram_gw 1.0.0 because each
+breaks 0.1 on its own.
+
+1. **The link handshake carries a protocol version.** The gateway greets with
+   `Version:16, Nonce`; the engine always answers with its own `Version:16` and
+   an HMAC over that version and the nonce, then compares the two versions and
+   refuses the link if they differ. The gateway checks the tag over the
+   version the engine claims before comparing, so only a peer holding the
+   secret can make it report a mismatch. Both ends count `link_error` with
+   `reason = version_mismatch` and log `dgram_link_version_mismatch` with both
+   versions, the gateway at most once a minute. The envelope itself, an
+   18-byte greeting and a 34-byte answer each led by the version, never
+   changes, which is what lets two versions name each other.
+   `asobi_dgram_link:version/0` covers the byte layout of both
+   `asobi_dgram_link` and `asobi_dgram`; golden-byte tests in the gateway fail
+   on any change to either, and a change is a `!` release that bumps it. This
+   replaces decision 6's "the link carries no protocol version". What is
+   enforced is the same link version; decision 7's same package version stays
+   the recommendation, and the simplest way to meet it is to deploy both
+   images from the same asobi release tag.
+2. **The engine's env keys are asobi's.** `asobi_dgram_engine_env` folds in
+   `dgram_gateway`, `dgram_endpoint`, `binary_wire` and `dgram_pose`, and holds
+   the pose carrier check, which `asobi_app` runs in the engine role only.
+   `asobi_dgram_env` keeps `role`, `dgram` and `dgram_link_secret`, the keys the
+   gateway reads. The variable names and keys are unchanged. The test that the
+   env reader's pose manifest is one asobi's reader accepts (decision 3) is now
+   within asobi alone.
+
+A 0.1 gateway and a 1.0 engine, or the reverse, do not connect, and 0.1 has no
+version to report: a 1.0 engine against a 0.1 gateway times out and logs the
+link as unreachable, and a 0.1 engine against a 1.0 gateway shows as
+`short_auth`. Upgrade both images together, as decision 7 already requires.
