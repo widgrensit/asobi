@@ -126,7 +126,9 @@ echo "DGRAM_COOKIE=$(openssl rand -hex 24)"     # gateway, in your .env
       - ./dgram_secret.txt:/run/secrets/dgram:ro
 
   dgram:
-    # Not the engine image with a role set - see above.
+    # Not the engine image with a role set - see above. Pin it to the same
+    # release tag as the engine image: the two check each other's link protocol
+    # version on connect and refuse a mismatch (dgram_link_version_mismatch).
     image: ghcr.io/widgrensit/asobi_dgram:latest
     # The engine's network namespace. On Kubernetes this is a second container in
     # the same pod, where it comes for free.

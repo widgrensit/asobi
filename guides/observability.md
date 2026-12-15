@@ -181,6 +181,14 @@ is throttled to one per zone per minute and carries the count it suppressed.
 link is loopback-only, so a failed authentication is either a misconfigured
 `dgram_link_secret` or something local that should not be talking to it.
 
+`asobi.dgram.link_error` with `reason = version_mismatch` means the engine and
+gateway images carry different `asobi_dgram_gw` protocol versions, and the link
+will not come up until they match. Both ends log `dgram_link_version_mismatch`
+with the two versions. Deploy both images from the same asobi release. Against
+a gateway or engine from before asobi_dgram_gw 1.0, which has no version to
+report, the same skew looks like a dial timeout on the engine ("dgram link
+unreachable") and `reason = short_auth` on the gateway.
+
 `asobi.dgram.link_closed` on its own is not an outage: bindings already in the
 table keep working, so players stay on the plane while the engine restarts. What
 stops is new mints and revocations, and an undeliverable revocation is bounded by
