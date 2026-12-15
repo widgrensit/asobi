@@ -20,7 +20,6 @@ RUN rebar3 compile --deps_only
 COPY config/ config/
 COPY include/ include/
 COPY src/ src/
-COPY apps/ apps/
 COPY priv/ priv/
 RUN rebar3 as prod release -n asobi && rebar3 as prod release -n asobi_dgram
 
