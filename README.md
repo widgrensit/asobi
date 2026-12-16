@@ -125,10 +125,9 @@ everything around it.
 
 ## Documentation
 
-- [**Glossary**](guides/glossary.md) - the self-hosted node vs asobi.dev Cloud. Start here if the names blur.
+- [**Glossary**](guides/glossary.md) - the names used across the docs, repos and Discord. Start here if they blur.
 - [**Getting started**](guides/getting-started.md) - stand up a local node, in Lua or in Erlang
 - [**Self-hosting**](guides/self-hosting.md) - requirements, production compose, operating notes
-- [**Cloud**](guides/cloud.md) - the managed version: the CLI, how Lua reaches an environment, and when to self-host instead
 - [**Architecture**](guides/architecture.md) - supervision tree, modules, design
 - [**REST API**](guides/rest-api.md) · [**WebSocket protocol**](guides/websocket-protocol.md)
 - [**Datagram plane**](guides/datagram-plane.md) - optional UDP for entity positions, self-hosting only
@@ -166,9 +165,9 @@ asobi is Apache-2 and self-hostable. One Docker container runs the full
 stack; see [`docker-compose.example.yml`](docker-compose.example.yml) for
 a production-shaped setup with Postgres.
 
-Don't want to operate it? [**asobi.dev/cloud**](https://asobi.dev/cloud)
-is the managed version, EU-sovereign, same open-source core. If we ever
-pivot, you still have the code - see [guides/exit.md](guides/exit.md).
+There is no hosted edition. The hosted asobi.dev Cloud closed in 2026; it ran
+the same core as this repository, so nothing it offered is missing here. See
+[guides/exit.md](guides/exit.md) for running a node on your own.
 
 ## FAQ
 

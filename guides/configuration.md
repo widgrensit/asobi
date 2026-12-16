@@ -743,8 +743,7 @@ can and cannot do.
 
 A managed environment takes a second kind of ops credential: a short-lived,
 env-scoped token minted by a control plane after it has authenticated the tenant
-and checked they own this environment. Self-hosting needs none of this, and
-[Cloud](cloud.md#the-console) walks the handoff end to end.
+and checked they own this environment. Self-hosting needs none of this.
 
 ```erlang
 {ops_token_secret, ~"${ASOBI_OPS_TOKEN_SECRET}"},
@@ -844,6 +843,21 @@ to the console, which is off until asked for.
 | `storage` | `true` | Serve the storage subsystem. When `false` the seven `/saves` and `/storage` routes answer 404 and the `game.storage.*` Lua namespace is withheld at VM install |
 
 It has no environment variable; set it in `sys.config`.
+
+### Node-local KV
+
+`game.kv` is a separate, in-memory tier for state that has to outlive a zone at
+tick rate - see [Lua API](lua-api.md#node-local-kv). It is not part of the
+storage subsystem and is not switched off with it: it touches no database and
+serves no route.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `kv_ttl_seconds` | `3600` | How long an untouched `game.kv` entry lives. Every write refreshes it, so state in active use never ages out |
+| `kv_max_keys` | `100000` | Cap on distinct keys per node. Past it a new key is refused and asobi logs `kv_full`; an existing key stays writable |
+
+Both are per node and take effect on the next write, so a running node can be
+retuned without a restart.
 
 ## Vote templates
 
@@ -983,9 +997,19 @@ Database configuration is under the `kura` application key:
 
 ```erlang
 {shigoto, [
-    {pool, asobi_repo}
+    {pool, asobi_repo},
+    {workers, [asobi_broadcast_worker]},
+    {queues, [{~"default", 10}]},
+    {fanout_queues, [{~"broadcast", 5, #{window => 120}}]}
 ]}
 ```
+
+shigoto runs a job only when its worker is in `workers`. It does not start
+without `workers`, and refuses `[]` while it has queues. List `asobi_broadcast_worker` and your
+own workers. asobi adds the `shigoto_worker` modules of every installed
+extension when it starts; their queues still have to be configured here, and
+one that is not is logged as `shigoto_queue_not_configured`. The `broadcast`
+fanout queue carries session revocation to every node.
 
 ## Full example (Erlang sys.config)
 
@@ -1001,7 +1025,10 @@ Database configuration is under the `kura` application key:
         {pool_size, 20}
     ]},
     {shigoto, [
-        {pool, asobi_repo}
+        {pool, asobi_repo},
+        {workers, [asobi_broadcast_worker]},
+        {queues, [{~"default", 10}]},
+        {fanout_queues, [{~"broadcast", 5, #{window => 120}}]}
     ]},
     {asobi, [
         {rate_limits, #{

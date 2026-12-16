@@ -85,8 +85,8 @@ revokes(#{sock := Sock, port := Port}) ->
 wrong_secret_refused() ->
     #{link_port := LinkPort} = ctx_from_env(),
     {ok, S} = gen_tcp:connect({127, 0, 0, 1}, LinkPort, [binary, {active, false}], 2000),
-    {ok, Nonce} = gen_tcp:recv(S, 16, 2000),
-    ok = gen_tcp:send(S, asobi_dgram_link:auth_tag(Nonce, <<"the wrong secret">>)),
+    {ok, Answer} = answer(S, <<"the wrong secret">>),
+    ok = gen_tcp:send(S, Answer),
     ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2000)),
     gen_tcp:close(S).
 
@@ -99,8 +99,8 @@ displaces_stale() ->
     ?assert(asobi_dgram_link_server:connected()),
 
     {ok, S} = gen_tcp:connect({127, 0, 0, 1}, LinkPort, [binary, {active, false}], 2000),
-    {ok, Nonce} = gen_tcp:recv(S, 16, 2000),
-    ok = gen_tcp:send(S, asobi_dgram_link:auth_tag(Nonce, ?SECRET)),
+    {ok, Answer} = answer(S, ?SECRET),
+    ok = gen_tcp:send(S, Answer),
 
     %% The newcomer now holds it, and the one it displaced was closed rather than
     %% left dangling.
@@ -109,7 +109,42 @@ displaces_stale() ->
     wait_until(fun() -> asobi_dgram_table:kup_of(?CONN) =/= error end),
     gen_tcp:close(S).
 
+%% Engine and gateway images can carry different asobi_dgram_gw versions. The
+%% engine answers a gateway on another version, so both ends see the skew, then
+%% refuses the link and closes the socket rather than leaving one behind on
+%% every retry.
+engine_refuses_other_version_test() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, LinkPort} = inet:port(Listen),
+    application:set_env(asobi, dgram_link_secret, ?SECRET),
+    application:set_env(asobi, dgram_gateway, #{host => {127, 0, 0, 1}, port => LinkPort}),
+    {ok, Client} = asobi_dgram_link_client:start_link(),
+    try
+        {ok, S} = gen_tcp:accept(Listen, 5000),
+        Other = asobi_dgram_link:version() + 1,
+        Nonce = crypto:strong_rand_bytes(16),
+        ok = gen_tcp:send(S, <<Other:16/little, Nonce/binary>>),
+        %% It still answers, with its own version, so the gateway can say so too.
+        %% Signed and naming the engine's version, which a real gateway on
+        %% version Other reports as a mismatch.
+        V = asobi_dgram_link:version(),
+        {ok, <<V:16/little, _/binary>> = Answer} = gen_tcp:recv(S, 34, 2000),
+        ?assertEqual({ok, <<>>}, asobi_dgram_link:check_answer(Answer, Nonce, ?SECRET)),
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2000)),
+        ?assertNot(asobi_dgram_link_client:connected()),
+        gen_tcp:close(S)
+    after
+        stop(Client),
+        gen_tcp:close(Listen),
+        [application:unset_env(asobi, K) || K <- [dgram_link_secret, dgram_gateway]]
+    end.
+
 %% --- Helpers ---
+
+answer(Socket, Secret) ->
+    {ok, <<Greeting/binary>>} = gen_tcp:recv(Socket, asobi_dgram_link:greeting_size(), 2000),
+    {ok, Answer, _GatewayVersion} = asobi_dgram_link:answer(Greeting, Secret),
+    {ok, Answer}.
 
 ctx_from_env() ->
     #{link_port := LinkPort} = asobi_dgram_gw_sup:config(),

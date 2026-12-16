@@ -33,7 +33,6 @@ TCP.
 
 -define(RECONNECT_MS, 2_000).
 -define(CONNECT_TIMEOUT_MS, 2_000).
--define(NONCE_BYTES, 16).
 
 %% At most one dial-failure warning per minute. Reconnects are two seconds apart,
 %% so an unreachable gateway is 30 lines a minute un-throttled - and the failure
@@ -179,7 +178,7 @@ connect(State) ->
                     asobi_dgram_telemetry:link_up(),
                     State#{socket => Socket, dial_logged_at => undefined};
                 {error, Reason} ->
-                    asobi_dgram_telemetry:link_error(Reason),
+                    asobi_dgram_telemetry:link_error(telemetry_reason(Reason)),
                     _ = erlang:send_after(?RECONNECT_MS, self(), connect),
                     log_dial_failure(Host, Port, Reason, State#{socket => undefined})
             end
@@ -197,10 +196,18 @@ log_dial_failure(Host, Port, Reason, #{dial_logged_at := At} = State) ->
     %% correction would suppress the line for the size of the step. `undefined`
     %% rather than 0 for the same reason - monotonic time can start negative.
     Now = erlang:monotonic_time(millisecond),
-    case At =:= undefined orelse Now - At >= ?DIAL_LOG_INTERVAL_MS of
-        false ->
+    case {At =:= undefined orelse Now - At >= ?DIAL_LOG_INTERVAL_MS, Reason} of
+        {false, _} ->
             State;
-        true ->
+        {true, {version_mismatch, Theirs}} ->
+            ?LOG_ERROR(#{
+                msg => ~"dgram_link_version_mismatch",
+                gateway_version => Theirs,
+                engine_version => asobi_dgram_link:version(),
+                detail => ~"the engine and gateway images must run the same asobi_dgram_gw version"
+            }),
+            State#{dial_logged_at => Now};
+        {true, _} ->
             ?LOG_WARNING(#{
                 msg => ~"dgram link unreachable, datagram plane is down",
                 %% Not `list_to_binary/1`: `dgram_gateway` can also be written
@@ -217,27 +224,53 @@ log_dial_failure(Host, Port, Reason, #{dial_logged_at := At} = State) ->
 
 dial(Host, Port) ->
     Opts = [binary, {active, false}, {packet, raw}],
+    case gen_tcp:connect(Host, Port, Opts, ?CONNECT_TIMEOUT_MS) of
+        {ok, Socket} ->
+            case handshake(Socket) of
+                ok ->
+                    {ok, Socket};
+                {error, _} = Err ->
+                    %% Closed here, not left to the next dial: a gateway on another
+                    %% version is refused every two seconds, forever.
+                    _ = gen_tcp:close(Socket),
+                    Err
+            end;
+        {error, _} = Err ->
+            Err
+    end.
+
+%% The gateway speaks first, with its protocol version and a nonce, so the answer
+%% cannot be replayed by anyone who watched an earlier connect. The answer goes
+%% out whatever the gateway's version is, so the gateway sees a skew too; only
+%% then does the engine refuse the link itself.
+handshake(Socket) ->
     maybe
-        {ok, Socket} ?= gen_tcp:connect(Host, Port, Opts, ?CONNECT_TIMEOUT_MS),
-        %% The gateway speaks first with a nonce, so the tag cannot be replayed
-        %% by anyone who watched an earlier connect.
-        {ok, Nonce} ?= recv_nonce(Socket),
-        ok ?= gen_tcp:send(Socket, asobi_dgram_link:auth_tag(Nonce, secret())),
-        ok ?= inet:setopts(Socket, [{active, once}]),
-        {ok, Socket}
-    else
-        {error, _} = Err -> Err
+        {ok, Greeting} ?= recv_greeting(Socket),
+        {ok, Answer, Theirs} ?= asobi_dgram_link:answer(Greeting, secret()),
+        ok ?= gen_tcp:send(Socket, Answer),
+        ok ?= same_version(Theirs),
+        inet:setopts(Socket, [{active, once}])
+    end.
+
+same_version(Theirs) ->
+    case asobi_dgram_link:version() of
+        Theirs -> ok;
+        _ -> {error, {version_mismatch, Theirs}}
     end.
 
 %% `{packet, raw}` on a binary socket only ever yields a binary. The guard is what
 %% says so rather than assuming it, and an HTTP packet term arriving here would
 %% mean a socket configured somewhere other than dial/2.
-recv_nonce(Socket) ->
-    case gen_tcp:recv(Socket, ?NONCE_BYTES, ?CONNECT_TIMEOUT_MS) of
-        {ok, Nonce} when is_binary(Nonce) -> {ok, Nonce};
+recv_greeting(Socket) ->
+    case gen_tcp:recv(Socket, asobi_dgram_link:greeting_size(), ?CONNECT_TIMEOUT_MS) of
+        {ok, Greeting} when is_binary(Greeting) -> {ok, Greeting};
         {ok, _Other} -> {error, unexpected_packet};
         {error, _} = Err -> Err
     end.
+
+%% Telemetry reasons stay atoms, so a dashboard's group-by has a bounded set.
+telemetry_reason({version_mismatch, _}) -> version_mismatch;
+telemetry_reason(Reason) -> Reason.
 
 disconnected(#{socket := Socket} = State) ->
     _ = (Socket =/= undefined) andalso gen_tcp:close(Socket),

@@ -1,4 +1,4 @@
-FROM erlang:29.0.4-slim AS builder
+FROM erlang:29.2.0-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git ca-certificates curl && \
@@ -20,7 +20,6 @@ RUN rebar3 compile --deps_only
 COPY config/ config/
 COPY include/ include/
 COPY src/ src/
-COPY apps/ apps/
 COPY priv/ priv/
 RUN rebar3 as prod release -n asobi && rebar3 as prod release -n asobi_dgram
 
