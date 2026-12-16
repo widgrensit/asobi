@@ -6,13 +6,13 @@
 -import(asobi_test_helpers, [http_routes/1, routes_missing_options/1, sample_path/1]).
 
 dispatch() ->
-    nova_router:compile([asobi]).
+    nova_router:compile([asobi], {?MODULE, make_ref()}).
 
 resolve(Dispatch, Path) ->
     resolve(Dispatch, Path, ~"GET").
 
 resolve(Dispatch, Path, Method) ->
-    case routing_tree:lookup('_', Path, Method, Dispatch) of
+    case nova_routing_trie:find('_', Path, Method, Dispatch) of
         {ok, Bindings, #nova_handler_value{callback = Callback}} -> {ok, Bindings, Callback};
         Other -> Other
     end.

@@ -181,6 +181,14 @@ is throttled to one per zone per minute and carries the count it suppressed.
 link is loopback-only, so a failed authentication is either a misconfigured
 `dgram_link_secret` or something local that should not be talking to it.
 
+`asobi.dgram.link_error` with `reason = version_mismatch` means the engine and
+gateway images carry different `asobi_dgram_gw` protocol versions, and the link
+will not come up until they match. Both ends log `dgram_link_version_mismatch`
+with the two versions. Deploy both images from the same asobi release. Against
+a gateway or engine from before asobi_dgram_gw 1.0, which has no version to
+report, the same skew looks like a dial timeout on the engine ("dgram link
+unreachable") and `reason = short_auth` on the gateway.
+
 `asobi.dgram.link_closed` on its own is not an outage: bindings already in the
 table keep working, so players stay on the plane while the engine restarts. What
 stops is new mints and revocations, and an undeliverable revocation is bounded by
@@ -293,20 +301,22 @@ is no longer being collected - see
 [Performance tuning](performance-tuning.md#lua-memory).
 
 `asobi.lua.state` is what tells you which of those it is. It reports `words`
-and `bytes` for the Luerl state behind one Lua bridge - a zone, a world or a
-match - about once a second per bridge
+and `bytes` for the Luerl state behind one Lua bridge - a zone, a world, a
+match or a bot - about once a second per bridge
 (`asobi_lua.state_sample_interval_ms`). That size decides what a Lua tick
 costs, because asobi copies the whole state into the callback's eval worker at
 roughly 7 ms per MB, so a state climbing through tens of MB pushes a zone past
 its tick budget on its own. A healthy zone's state is flat; alert on the trend
 rather than a threshold.
 
-Metadata is `#{script, kind, world_id | match_id, coords}`. `script` and `kind`
-(`zone | world | match`) are label-safe; the identifiers and `coords` are
-unbounded and must not be labels. The event is per bridge process, so a world
-with a hundred live zones produces a hundred series - key them on `coords`, or
-whichever zone reported last overwrites the rest and you get one flapping
-gauge. asobi also logs `lua_state_large` once per excursion past
+Metadata is `#{script, kind, world_id | match_id | bot_id, coords}`. `script`
+and `kind` (`zone | world | match | bot`) are label-safe; the identifiers and
+`coords` are unbounded and must not be labels. The event is per bridge process,
+so a world with a hundred live zones produces a hundred series - key them on
+`coords`, or whichever zone reported last overwrites the rest and you get one
+flapping gauge. A bot is the one bridge with no groupable identity of its own:
+its id carries a random discriminator, is never reused, and must not be keyed
+on. Group a match's bots on `match_id`. asobi also logs `lua_state_large` once per excursion past
 `state_warn_words` (~100 MB by default), for operators without a metrics
 pipeline attached.
 

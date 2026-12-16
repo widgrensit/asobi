@@ -126,7 +126,9 @@ echo "DGRAM_COOKIE=$(openssl rand -hex 24)"     # gateway, in your .env
       - ./dgram_secret.txt:/run/secrets/dgram:ro
 
   dgram:
-    # Not the engine image with a role set - see above.
+    # Not the engine image with a role set - see above. Pin it to the same
+    # release tag as the engine image: the two check each other's link protocol
+    # version on connect and refuse a mismatch (dgram_link_version_mismatch).
     image: ghcr.io/widgrensit/asobi_dgram:latest
     # The engine's network namespace. On Kubernetes this is a second container in
     # the same pod, where it comes for free.
@@ -343,16 +345,6 @@ single wedged shard shows up as a fraction of players timing out, and
 `asobi.dgram.recv_failed` plus client-side telemetry is where to catch that.
 
 Full event list in [Observability](observability.md).
-
-## The managed cloud does not have this
-
-[asobi cloud](cloud.md) is WebSocket-only and will stay that way until its
-network topology changes: Hetzner load balancers forward tcp/http/https only, and
-the ingress masquerades the client address, so a datagram plane cannot be exposed
-there at all.
-
-Self-host and cloud diverge on transport for the first time. Stated here rather
-than left for a reader to discover.
 
 ## Further reading
 

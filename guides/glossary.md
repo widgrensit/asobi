@@ -44,24 +44,6 @@ One per engine, all speaking the same WebSocket and REST protocol:
 [flame_asobi](https://github.com/widgrensit/flame_asobi). Full table with docs
 and demos in the [README](../README.md#client-sdks).
 
-## The commercial layer
-
-**asobi.dev Cloud** - managed hosting, running the same core as the node
-described above. **Invite-only**: an account is created only from an operator
-allowlist or an approved waitlist request. Join the waitlist at
-[console.asobi.dev](https://console.asobi.dev).
-
-The differences are operational, not functional. A cloud environment is created
-and fed Lua through the `asobi` CLI rather than a mounted `/app/game`, its
-console is reached from the dashboard rather than by holding an operator secret,
-and the environment's `sys.config` is not yours to write - which rules out
-platform sign-in, IAP receipt verification, extensions and runtime tuning.
-Everything about the game itself - callbacks, protocol, error codes - is
-identical. [Cloud](cloud.md) has the full list of what each side gets.
-
-If it disappears, the open-source node above is enough to run your game
-forever. See [exit.md](exit.md).
-
 ## Which one do I start with?
 
 Run the image and write Lua. That is the default path and it needs no Erlang.
@@ -104,11 +86,6 @@ Vocabulary you will meet throughout the docs.
 - **RPC method** - how a client calls an extension. One WebSocket frame type:
   `rpc.call` in with a `method` and `params`, `rpc.ok` or `rpc.error` back,
   paired by `cid`.
-- **Tenant** - a studio or account in the managed cloud. Not a concept when
-  self-hosting. See [Cloud](cloud.md).
-- **Bundle** - the zip of `.lua` files the CLI uploads to a cloud environment,
-  which the engine fetches and extracts at boot. The cloud equivalent of a
-  mounted `/app/game`. Not a concept when self-hosting.
 - **Game** - the product you are shipping. One game may have many match modes
   and worlds.
 

@@ -436,6 +436,7 @@ manifest) and `priv/protocol/` (protocol fixtures and their README).
     ]},
     {shigoto, [
         {pool, asobi_repo},
+        {workers, [asobi_broadcast_worker]},
         {poll_interval, 500},
         {queues, [{~"default", 10}]},
         {fanout_queues, [{~"broadcast", 5, #{window => 120}}]}

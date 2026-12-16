@@ -8,7 +8,8 @@
 %% name it cannot resolve spins its awk loop at 100% CPU forever (asobi#529).
 %%
 %% Everything the gateway itself needs (role, ports, shard count, link secret)
-%% arrives through environment variables read by `asobi_dgram_env`.
+%% arrives through environment variables read by `asobi_dgram_env`, in the
+%% asobi_dgram_gw package.
 [
     {kernel, [
         {logger_level, info},

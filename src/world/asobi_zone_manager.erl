@@ -17,6 +17,7 @@ Hot-path lookups go through ETS directly, bypassing the gen_server.
 -export([stamp_active/2]).
 -export([get_active_zones/1, zone_terminated/3, pre_warm/1]).
 -export([register_zone/3, set_zone_config/2, set_initial_zone_states/2]).
+-export([park_state/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -include_lib("kernel/include/logger.hrl").
@@ -184,6 +185,27 @@ set_zone_config(Ref, Config) ->
     ok = gen_server:call(Ref, {set_zone_config, Config}).
 
 -doc """
+Hold a parked zone's `zone_state` for whichever zone next occupies these
+coords.
+
+For non-persistent worlds only - a persistent one has the whole zone in its
+snapshot, and `asobi_zone:park_zone_state/1` does not call this for it. This is
+the "somewhere to leave what was true here" a script otherwise has to build an
+extension for (widgrensit/asobi#573).
+
+Consumed on the next start for those coords and dropped, so a zone that comes
+back and is parked again re-stores; nothing accumulates for coords that are
+live. The set is capped (`max_parked_states`, defaulting to
+`max_active_zones`) because a large grid has far more coords than a node has
+memory - past the cap the state is dropped and logged rather than kept.
+""".
+-spec park_state(pid() | atom(), {integer(), integer()}, map()) -> ok.
+park_state(Ref, {X, Y} = Coords, ZoneState) when
+    is_integer(X), is_integer(Y), is_map(ZoneState)
+->
+    gen_server:cast(Ref, {park_state, Coords, ZoneState}).
+
+-doc """
 Provide per-coord initial zone_state. Used to thread per-zone state from
 `GameMod:generate_world/2` (e.g. lua_state for the asobi_lua_world bridge,
 or station/planet seeds for sc_game) through to each zone's init. Without
@@ -237,23 +259,35 @@ init(Opts) ->
         zone_size => maps:get(zone_size, Opts),
         zone_config => maps:get(zone_config, Opts, #{}),
         initial_zone_states => maps:get(initial_zone_states, Opts, #{}),
+        parked_states => #{},
+        max_parked_states => maps:get(
+            max_parked_states, Opts, maps:get(max_active_zones, Opts, ?DEFAULT_MAX_ACTIVE)
+        ),
         reap_ref => ReapRef
     }}.
 
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
-handle_call({ensure_zone, Coords}, _From, #{ets_tab := Tab} = State) ->
+%% Guarded like `revive_zone` below rather than trusting the payload: this
+%% manager is `transient` under a ONE_FOR_ALL supervisor, so a function_clause
+%% here takes the zone supervisor, the ticker, the world server and every zone
+%% with it. A caller that sends nonsense gets an error, not a dead world.
+handle_call({ensure_zone, {ZX, ZY} = Coords}, _From, #{ets_tab := Tab} = State) when
+    is_integer(ZX), is_integer(ZY)
+->
     case ets:lookup(Tab, Coords) of
         [{Coords, Pid}] ->
             touch(Coords, State),
             {reply, {ok, Pid, existing}, State};
         [] ->
-            case start_zone(Coords, State) of
+            case start_zone(Coords, lazy, State) of
                 {ok, Pid, State1} ->
                     {reply, {ok, Pid, created}, State1};
                 {error, Reason} ->
                     {reply, {error, Reason}, State}
             end
     end;
+handle_call({ensure_zone, _Coords}, _From, State) ->
+    {reply, {error, invalid_coords}, State};
 handle_call({revive_zone, {ZX, ZY} = Coords, DeadPid}, _From, #{ets_tab := Tab} = State) when
     is_integer(ZX), is_integer(ZY), is_pid(DeadPid)
 ->
@@ -261,7 +295,7 @@ handle_call({revive_zone, {ZX, ZY} = Coords, DeadPid}, _From, #{ets_tab := Tab} 
         [{Coords, DeadPid}] ->
             case await_zone_down(Coords, DeadPid, State) of
                 {ok, State1} ->
-                    case start_zone(Coords, State1) of
+                    case start_zone(Coords, lazy, State1) of
                         {ok, Pid, State2} -> {reply, {ok, Pid, created}, State2};
                         {error, Reason} -> {reply, {error, Reason}, State1}
                     end;
@@ -272,7 +306,7 @@ handle_call({revive_zone, {ZX, ZY} = Coords, DeadPid}, _From, #{ets_tab := Tab} 
             touch(Coords, State),
             {reply, {ok, Pid, existing}, State};
         [] ->
-            case start_zone(Coords, State) of
+            case start_zone(Coords, lazy, State) of
                 {ok, Pid, State1} -> {reply, {ok, Pid, created}, State1};
                 {error, Reason} -> {reply, {error, Reason}, State}
             end
@@ -321,6 +355,23 @@ handle_cast(
     Stale = erlang:monotonic_time(millisecond) - Timeout - 1,
     ets:insert(StampTab, {Coords, Stale}),
     {noreply, State};
+handle_cast(
+    {park_state, Coords, ZoneState},
+    #{parked_states := Parked, max_parked_states := Max, world_id := WorldId} = State
+) when is_map(ZoneState) ->
+    case map_size(Parked) >= Max andalso not is_map_key(Coords, Parked) of
+        true ->
+            ?LOG_WARNING(#{
+                event => parked_zone_state_dropped,
+                world_id => WorldId,
+                coords => Coords,
+                max_parked_states => Max,
+                msg => ~"parked zone_state set is full; this zone comes back blank"
+            }),
+            {noreply, State};
+        false ->
+            {noreply, State#{parked_states => Parked#{Coords => ZoneState}}}
+    end;
 handle_cast({zone_terminated, Coords, ZonePid}, #{ets_tab := Tab} = State) ->
     %% Only clean up if this coords still maps to the pid that terminated -
     %% a reaped zone's slot may already have been recreated.
@@ -375,8 +426,15 @@ terminate(_Reason, #{ets_tab := Tab, stamp_tab := StampTab}) ->
 
 %% --- Internal ---
 
+%% `Origin` is what tells the new zone whether to ask the world for a
+%% zone_state: `lazy` means nobody has built one for these coords, `prewarm`
+%% means generate_world/2 already did (set_initial_zone_states/2). See
+%% asobi_zone's seed_request/1 and widgrensit/asobi#574.
+-spec start_zone({integer(), integer()}, lazy | prewarm, map()) ->
+    {ok, pid(), map()} | {error, term()}.
 start_zone(
     Coords,
+    Origin,
     #{
         ets_tab := Tab,
         stamp_tab := StampTab,
@@ -385,6 +443,7 @@ start_zone(
         max_active_zones := MaxActive,
         zone_config := BaseConfig,
         initial_zone_states := InitialStates,
+        parked_states := Parked,
         world_id := WorldId
     } = State
 ) ->
@@ -394,9 +453,16 @@ start_zone(
         false ->
             %% Handed to the zone so it can stamp itself active without a cast
             %% at the manager - see stamp_active/2.
-            Config0 = BaseConfig#{coords => Coords, zone_stamp_tab => StampTab},
+            Config0 = BaseConfig#{
+                coords => Coords,
+                zone_stamp_tab => StampTab,
+                zone_seed_hook => Origin =:= lazy
+            },
+            %% A parked state wins over the world-generation one: it is what
+            %% these coords were last holding, and generate_world/2's is only
+            %% the state they started life with.
             Config =
-                case maps:get(Coords, InitialStates, undefined) of
+                case maps:get(Coords, Parked, maps:get(Coords, InitialStates, undefined)) of
                     undefined -> Config0;
                     ZS when is_map(ZS) -> Config0#{zone_state => ZS};
                     _ -> Config0
@@ -409,7 +475,11 @@ start_zone(
                     MonRef = monitor(process, Pid),
                     touch(Coords, State),
                     State1 = State#{
-                        zone_monitors => Monitors#{MonRef => Coords, Coords => MonRef}
+                        zone_monitors => Monitors#{MonRef => Coords, Coords => MonRef},
+                        %% Consumed, not kept: the live zone owns this state
+                        %% now, and holding a stale copy would resurrect it if
+                        %% the zone later died without parking.
+                        parked_states => maps:remove(Coords, Parked)
                     },
                     {ok, Pid, State1};
                 {error, _} = Err ->
@@ -431,8 +501,11 @@ cleanup_zone(
     %% being there - a live-zone gauge built from opened minus closed would go
     %% negative otherwise.
     case ets:member(Tab, Coords) of
-        true -> asobi_telemetry:zone_closed(WorldId, Coords);
-        false -> ok
+        true ->
+            asobi_telemetry:zone_closed(WorldId, Coords),
+            notify_zone_unloaded(Coords, State);
+        false ->
+            ok
     end,
     %% The zone's own terminate/2 clears this too, but it does not run when the
     %% zone is killed rather than stopped - and a stale band row keeps a dead
@@ -535,6 +608,25 @@ reap_expired([Coords | Rest], Tab, State) ->
 touch(Coords, #{stamp_tab := StampTab}) ->
     stamp_active(StampTab, Coords).
 
+%% `c:asobi_world:on_zone_unloaded/2`, dispatched from here rather than from the
+%% zone's own terminate/2 because this is the one place that sees a reaped zone
+%% and a crashed one alike - terminate/2 does not run on a kill. Gated on the
+%% ETS row the same way the close telemetry is, so the double-call paths
+%% (a DOWN racing await_zone_down/3) deliver one unload, not two.
+%%
+%% Nothing fires on world teardown: the instance supervisor stops this manager
+%% before the zone supervisor, so the zones' DOWNs are never processed. A game
+%% that needs to persist on world end has on_world_recovered/2's counterpart in
+%% the world server's own terminate, not this.
+-spec notify_zone_unloaded({integer(), integer()}, map()) -> ok.
+notify_zone_unloaded(Coords, #{zone_config := ZoneConfig}) ->
+    case maps:get(world_server_pid, ZoneConfig, undefined) of
+        WSPid when is_pid(WSPid) -> asobi_world_server:zone_unloaded(WSPid, Coords);
+        _ -> ok
+    end;
+notify_zone_unloaded(_Coords, _State) ->
+    ok.
+
 %% The ticker owns its own active set rather than re-reading this manager's
 %% table every tick (widgrensit/asobi#560), so a zone has to be handed to it
 %% when it opens. Removal needs no counterpart: the ticker monitors what it is
@@ -578,7 +670,7 @@ prewarm_zones([Coords | Rest], #{ets_tab := Tab} = State) ->
             [{_, _}] ->
                 State;
             [] ->
-                case start_zone(Coords, State) of
+                case start_zone(Coords, prewarm, State) of
                     {ok, _Pid, S1} -> S1;
                     {error, _} -> State
                 end
