@@ -85,14 +85,54 @@ it and re-touches its own timer; only an empty zone stops. A join or crossing
 that finds its zone reaped between resolving the pid and placing the player
 transparently starts a replacement zone and places them there.
 
-Zone state is **not** snapshotted on the way out. Zone persistence exists in
-the zone process but no configuration path reaches it, so entities in a
-reaped zone are gone. Do not design a world that depends on a zone's contents
-surviving the players leaving it - write anything durable to your own tables
-from a callback.
+### Stopping a zone that still holds something
 
-`persistent = true` in a mode's config does one reachable thing today: it keeps
-an emptied world alive instead of finishing it.
+The default refusal is right when the only thing asking is an idle stamp, which
+can lag real occupancy. But it also means a zone that has ever been visited
+holds whatever the script spawned in it and is therefore never idle-reapable,
+so its Lua VM lives for as long as the world does. For a map whose zones
+contain scenery, `zone_idle_timeout` is dead by default.
+
+Two ways to stop one:
+
+```lua
+-- The zone decides, from its own tick.
+function zone_tick(entities, zone_state)
+    if nobody_is_watching() then
+        game.zone.park()
+    end
+    return entities, zone_state
+end
+```
+
+```lua
+-- Or let the reaper do it: an idle zone stops even holding entities.
+zone_park_on_idle = true
+```
+
+Both are the game saying it is safe, so both stop a populated zone - which the
+manager's own reap sweep still will not. Neither takes a zone out from under
+players: a zone with subscribers declines a park and logs it.
+
+What comes back depends on `persistent`:
+
+| | `persistent = true` | `persistent = false` |
+|---|---|---|
+| Entities | Restored from the zone's snapshot | Gone |
+| Spawner state, entity timers, tick | Restored | Gone |
+| `zone_state` | Restored | Restored, from memory, until the world ends |
+
+So a persistent world gets the zone back as it was. A non-persistent one gets
+back only "what was true here" - the `zone_state` your `on_zone_loaded` or
+`zone_tick` last left - and re-spawns the rest. That is enough for content that
+is a pure function of its coordinates; it is not enough for a damaged NPC or a
+half-looted container, and those need `persistent = true` - or a tier that is
+not zone-scoped at all, which is
+[State that outlives a zone](#state-that-outlives-a-zone).
+
+The in-memory `zone_state` set is capped at `max_active_zones` entries and
+dies with the world. Past the cap a parked zone comes back blank, and asobi
+logs `parked_zone_state_dropped`.
 
 ## Terrain data
 
@@ -199,21 +239,79 @@ provider. It starts automatically when the game returns a terrain provider, and
 caches each chunk after first load. It is per node, like every other cache -
 see [Clustering](clustering.md#what-is-per-node).
 
+## State that outlives a zone
+
+An entity that crosses the map - a freighter on a trade route, a patrol, a
+convoy - has state that is neither recomputable nor zone-scoped. Position can be
+made a pure function of a clock and needs no storage at all; hull points, "this
+one is already dead", "it has shed 4 of its 10 containers" cannot.
+
+Neither place a zone script already has works for it. The zone's entity map goes
+with the zone. A table in the zone's Lua VM is one copy per zone and goes with
+the VM. And an entity crossing a seam is legitimately held by two zones at once
+until it is `rehome_margin` past the boundary, so both tick and both can write
+to it - two schedulers, no ordering between them.
+
+Two tiers, and the difference that matters is what survives a node restart:
+
+| | `game.kv` | `game.storage.update` |
+|---|---|---|
+| Where | Node memory, scoped to this world | Database, global |
+| Survives a restart | **No** | Yes |
+| Cost per write | A message to one process | Two database round trips |
+| Concurrent writers | Atomic merge | Atomic merge, version-checked |
+| Use it for | Per-hit damage, per-tick accumulation | Per-kill, per-threshold |
+
+Both take the same order-independent [merge
+operators](lua-api.md#merge-operators), so two zones can each apply what they
+saw with no lock and no lost write.
+
 ## Zone lifecycle callbacks
 
 A world script can react to zones loading and unloading. Both callbacks are
-optional.
+optional. They run in the world VM, not the zone's, so they see the world's
+state and share the world's 200 ms callback budget.
+
+`on_zone_loaded` is the seam for lazy loading: a zone created on demand has no
+zone_state of its own, and this is where it gets one. The table it returns is
+the `zone_state` argument the zone's own `zone_tick` is handed, from that
+zone's very first tick - so this is where a zone learns its coordinates, its
+biome, or anything else that is a function of where it is.
 
 ```lua
 function on_zone_loaded(cx, cy, state)
-    local zone_state = { biome = "plains" }
+    local zone_state = { biome = "plains", cx = cx, cy = cy }
     return zone_state, state
+end
+
+function zone_tick(entities, zone_state)
+    -- zone_state.biome is "plains" on the first tick after a lazy load
+    return entities, zone_state
 end
 
 function on_zone_unloaded(cx, cy, state)
     return state
 end
 ```
+
+When it runs, and when it does not:
+
+- Only for a zone loaded on demand. A zone pre-spawned at world start already
+  carries the zone_state `generate_world` built for it.
+- Only when there is nothing to restore. In a `persistent` world a zone that
+  has a snapshot loads it, and the hook does not run - restoring and seeding
+  the same zone would throw away what it was holding.
+- Returning an empty table means "no seed", and the zone starts with a
+  `zone_state` of `nil` exactly as it did before. That keeps the usual
+  `if zone_state == nil then` initialisation guard working.
+- The zone does not tick until the callback answers, so a zone never runs with
+  the blank state the callback exists to fill in. A callback that does not
+  answer within a second is given up on, the zone starts blank, and asobi logs
+  `zone_seed_timeout`.
+
+`on_zone_unloaded` runs when the zone process for those coordinates is gone -
+reaped for idleness, or crashed. It does not run when the whole world shuts
+down: the world is going away with it.
 
 In Erlang:
 
@@ -237,7 +335,8 @@ In Erlang:
 | `view_radius` | `1` | Zone radius a player subscribes to. 0 means own zone only. |
 | `tick_rate` | `50` | Milliseconds per world tick. |
 | `max_players` | `500`, but `match_size` in a Lua script | Players per world. |
-| `persistent` | `false` | Keep an emptied world alive instead of finishing it. |
+| `persistent` | `false` | Snapshot zones to the database, and keep an emptied world alive instead of finishing it. |
+| `zone_park_on_idle` | `false` | Let the idle reaper stop a zone that still holds entities. |
 
 ## Scaling guidelines
 

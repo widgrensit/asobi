@@ -508,7 +508,7 @@ routes_must_be_a_list() ->
 a_player_route_mounts_under_the_player_chain() ->
     install_quests(),
     _ = asobi_extensions:resolve(),
-    Dispatch = nova_router:compile([asobi]),
+    Dispatch = dispatch(),
     ?assertEqual(
         {ok, #{}, fun asobi_fixture_quests_controller:board/1},
         resolve_route(Dispatch, ~"/api/v1/quests/board", ~"GET")
@@ -520,7 +520,7 @@ a_player_route_mounts_under_the_player_chain() ->
 a_webhook_route_mounts_without_the_player_chain() ->
     install_quests(),
     _ = asobi_extensions:resolve(),
-    Dispatch = nova_router:compile([asobi]),
+    Dispatch = dispatch(),
     ?assertEqual(
         {ok, #{}, fun asobi_fixture_quests_controller:webhook/1},
         resolve_route(Dispatch, ~"/api/v1/quests/webhook", ~"POST")
@@ -541,7 +541,7 @@ one_path_serves_each_declared_method() ->
         ]
     }),
     _ = asobi_extensions:resolve(),
-    Dispatch = nova_router:compile([asobi]),
+    Dispatch = dispatch(),
     ?assertEqual(
         {ok, #{}, fun asobi_fixture_quests_controller:board/1},
         resolve_route(Dispatch, ~"/api/v1/tunable/a", ~"GET")
@@ -557,7 +557,7 @@ one_path_serves_each_declared_method() ->
 %% asobi_extension_routes_SUITE.
 an_absent_extensions_routes_are_not_in_the_table() ->
     _ = asobi_extensions:resolve(),
-    Dispatch = nova_router:compile([asobi]),
+    Dispatch = dispatch(),
     ?assertNotMatch(
         {ok, _, _},
         resolve_route(Dispatch, ~"/api/v1/quests/board", ~"GET")
@@ -617,8 +617,13 @@ assert_route_conflict(QuestsPath, TunablePath) ->
 describe_text(Problems) ->
     iolist_to_binary([[~" ", Line] || Line <- asobi_extensions:describe(Problems)]).
 
+%% nova_router:compile/1 merges into the stored table, so a route compiled by an
+%% earlier test would outlive its uninstall. Each test compiles a table of its own.
+dispatch() ->
+    nova_router:compile([asobi], {?MODULE, make_ref()}).
+
 resolve_route(Dispatch, Path, Method) ->
-    case routing_tree:lookup('_', Path, Method, Dispatch) of
+    case nova_routing_trie:find('_', Path, Method, Dispatch) of
         {ok, Bindings, #nova_handler_value{callback = Callback}} -> {ok, Bindings, Callback};
         Other -> Other
     end.

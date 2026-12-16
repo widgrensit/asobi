@@ -1,127 +1,56 @@
--module(asobi_dgram_env).
+-module(asobi_dgram_engine_env).
 -moduledoc """
-Folds the datagram plane's environment variables into the application env.
+Folds the engine's datagram-plane environment variables into the application env.
 
-Every other way of configuring asobi ends up as an Erlang term in `sys.config`,
-and that is not reachable from the published image: a self-hoster runs
-`ghcr.io/widgrensit/asobi` and configures it with environment variables. Without
-this module the whole datagram plane is unreachable by exactly the audience it
-was built for, which is the sort of gap that makes a feature technically present
-and practically absent.
+The engine half of what `asobi_dgram_env` does for the gateway. That module, in
+`asobi_dgram_gw`, reads only what both roles need - `role`, `dgram` and
+`dgram_link_secret` - and this one reads the keys only the engine uses:
 
-Applied at boot, **before** the supervisor reads `role`, because the role decides
-which tree starts at all. Both applications call it: the gateway from its own
-`start/2`, the engine from `asobi_app:start/2`, and it is idempotent.
+- `ASOBI_DGRAM_GATEWAY` (`host:port`) -> `dgram_gateway`, the engine's opt-in;
+- `ASOBI_DGRAM_ENDPOINT` -> `dgram_endpoint`, the address clients are told;
+- `ASOBI_BINARY_WIRE` -> `binary_wire`;
+- `ASOBI_DGRAM_POSE_FIELDS` and `ASOBI_DGRAM_POSE_PERIOD` -> `dgram_pose`.
 
-## The keys stay under the `asobi` application
-
-This module lives in the gateway application, and the values it writes are still
-`application:set_env(asobi, ...)`. That looks backwards and is deliberate: those
-keys are the documented configuration surface, every `sys.config` in existence
-spells them that way, and renaming them to buy tidiness would break every
-deployment that configures asobi in Erlang. Reading and writing another
-application's env does not require that application to be loaded, so the gateway
-release - which does not contain `asobi` at all - works the same way.
-
-## The application env wins
-
-A value already set in `sys.config` is never overwritten. A deployment that
-configures asobi in Erlang keeps doing so, and a container deployment gets the
-same surface through variables. Nothing has two sources of truth at once.
-
-## The secret prefers a file
-
-`ASOBI_DGRAM_LINK_SECRET_FILE` beats `ASOBI_DGRAM_LINK_SECRET`, matching how the
-ops secret is handled and for the same reason: a file stays out of
-`docker inspect` and out of the process environment. An unreadable file is an
-error rather than a silent fallback - a deployment that mounted a secret and got
-the path wrong must not come up quietly with no authentication on its link.
+Same rules as every other env module here: a value already in the application
+env wins, and a malformed value is logged and left unset rather than half
+applied.
 """.
 
 -include_lib("kernel/include/logger.hrl").
 
--export([apply/0]).
--ifdef(TEST).
--export([check_pose_carrier/0]).
--endif.
+-export([apply/0, check_pose_carrier/0]).
 
 -doc "Reads the environment into the application env. Idempotent.".
 -spec apply() -> ok.
 apply() ->
-    set_role(),
-    set_gateway_config(),
-    set_link_secret(),
     set_engine_link(),
     set_endpoint(),
     set_binary_wire(),
     set_pose(),
-    _ = check_pose_carrier(),
     ok.
 
-%% --- Internal ---
-
-%% Anything but `dgram_gw` is the engine, including a typo. Defaulting a
-%% misspelling to the engine keeps a deployment serving its game; defaulting it
-%% to the gateway would silently take the game down.
-set_role() ->
-    case {application:get_env(asobi, role), os:getenv("ASOBI_ROLE")} of
-        {undefined, "dgram_gw"} -> application:set_env(asobi, role, dgram_gw);
-        _ -> ok
-    end.
-
-set_gateway_config() ->
-    case application:get_env(asobi, dgram) of
-        {ok, _} ->
+%% A pose manifest with the binary wire off configures a plane that can never
+%% deliver anything (`asobi_dgram_pose:manifest/0` has the why). Said once at boot
+%% rather than left to be found from a game that looks like it has no other
+%% players (asobi#509). Called from the engine's start only: the gateway carries
+%% the same manifest and never encodes a frame, so the rule is not its business.
+-doc "Reports a pose manifest configured without the binary wire that carries it.".
+-spec check_pose_carrier() -> ok | {error, no_binary_wire}.
+check_pose_carrier() ->
+    case {application:get_env(asobi, dgram_pose), application:get_env(asobi, binary_wire, false)} of
+        {{ok, _Manifest}, true} ->
             ok;
-        undefined ->
-            Config = put_int(
-                shards,
-                "ASOBI_DGRAM_SHARDS",
-                put_int(
-                    link_port,
-                    "ASOBI_DGRAM_LINK_PORT",
-                    put_int(port, "ASOBI_DGRAM_PORT", #{})
-                )
-            ),
-            case map_size(Config) of
-                0 -> ok;
-                _ -> application:set_env(asobi, dgram, Config)
-            end
-    end.
-
-set_link_secret() ->
-    case application:get_env(asobi, dgram_link_secret) of
-        {ok, _} ->
-            ok;
-        undefined ->
-            case os:getenv("ASOBI_DGRAM_LINK_SECRET_FILE") of
-                False when False =:= false; False =:= "" ->
-                    set_binary(dgram_link_secret, "ASOBI_DGRAM_LINK_SECRET");
-                Path ->
-                    read_secret_file(Path)
-            end
-    end.
-
-read_secret_file(Path) ->
-    case file:read_file(Path) of
-        {ok, Contents} ->
-            case string:trim(Contents) of
-                ~"" ->
-                    ?LOG_ERROR(#{
-                        msg => ~"dgram_link_secret_file_empty", path => list_to_binary(Path)
-                    });
-                Secret ->
-                    application:set_env(asobi, dgram_link_secret, Secret)
-            end,
-            ok;
-        {error, Reason} ->
+        {{ok, _Manifest}, _Off} ->
             ?LOG_ERROR(#{
-                msg => ~"dgram_link_secret_file_unreadable",
-                path => list_to_binary(Path),
-                reason => Reason
+                msg => ~"dgram_pose_without_binary_wire",
+                detail => ~"the pose plane needs asobi.binary_wire (ASOBI_BINARY_WIRE=1)"
             }),
+            {error, no_binary_wire};
+        _ ->
             ok
     end.
+
+%% --- Internal ---
 
 %% `host:port`, which is what a compose file has to hand. Configuring this is the
 %% engine's opt-in: without it nothing is dialled and no client can mint.
@@ -167,37 +96,6 @@ set_binary_wire() ->
                 detail => ~"expected 1, true, 0 or false",
                 value => list_to_binary(Value)
             });
-        _ ->
-            ok
-    end.
-
-%% A pose manifest with the binary wire off configures a plane that can never
-%% deliver anything (`asobi_dgram_pose:manifest/0` has the why). Said once at boot
-%% rather than left to be found from a game that looks like it has no other
-%% players (asobi#509).
--spec check_pose_carrier() -> ok | {error, no_binary_wire}.
-%% Engine only. The gateway carries the same manifest so the two roles cannot
-%% disagree about it, and never encodes a frame, so the carrier rule is not its
-%% business - reporting it there would put an error in every gateway's boot log
-%% for the configuration the guides themselves recommend, which is how a boot
-%% error stops being read.
-check_pose_carrier() ->
-    case asobi_dgram_gw_sup:enabled() of
-        true -> ok;
-        false -> check_engine_pose_carrier()
-    end.
-
--spec check_engine_pose_carrier() -> ok | {error, no_binary_wire}.
-check_engine_pose_carrier() ->
-    case {application:get_env(asobi, dgram_pose), application:get_env(asobi, binary_wire, false)} of
-        {{ok, _Manifest}, true} ->
-            ok;
-        {{ok, _Manifest}, _Off} ->
-            ?LOG_ERROR(#{
-                msg => ~"dgram_pose_without_binary_wire",
-                detail => ~"the pose plane needs asobi.binary_wire (ASOBI_BINARY_WIRE=1)"
-            }),
-            {error, no_binary_wire};
         _ ->
             ok
     end.
@@ -265,14 +163,6 @@ host_port(Value) ->
                 {_, {ok, N}} when N > 0, N =< 65535 -> {ok, binary_to_list(Host), N};
                 _ -> error
             end
-    end.
-
-%% Only keys that were actually set land in the map, so an unset variable leaves
-%% the built-in default in place rather than overwriting it with something.
-put_int(Key, Var, Map) ->
-    case int_env(Var) of
-        {ok, N} -> Map#{Key => N};
-        error -> Map
     end.
 
 %% Written out rather than via lists:last/1, whose overlay erases the element

@@ -67,7 +67,9 @@ rather than by two that can disagree.
     core_capabilities/0,
     core_wire_prefixes/0,
     schema_tables/1,
-    worker_queues/1
+    worker_queues/1,
+    workers/1,
+    core_workers/0
 ]).
 
 -type kind() :: tables | rpc | lua | queues | http.
@@ -253,6 +255,46 @@ schema_tables(Modules) ->
 -spec worker_queues([module()]) -> [asobi_extension:token()].
 worker_queues(Modules) ->
     exported_values(Modules, queue, {perform, 1}).
+
+-doc """
+Every module in this list that declares `-behaviour(shigoto_worker)`.
+
+The attribute and not the exports, because exporting `perform/1` is what
+shigoto's `workers` list exists to stop trusting, and `queue/0` is optional:
+a worker on the default queue does not export it.
+""".
+-spec workers([term()]) -> [module()].
+workers(Modules) ->
+    ordsets:from_list(declared(Modules)).
+
+-spec declared([term()]) -> [module()].
+declared([]) -> [];
+declared([Module | Rest]) -> worker(Module) ++ declared(Rest).
+
+-doc "Core's own shigoto workers.".
+-spec core_workers() -> [module()].
+core_workers() ->
+    workers(core_modules()).
+
+-spec worker(term()) -> [module()].
+worker(Module) when is_atom(Module) ->
+    case
+        code:ensure_loaded(Module) =:= {module, Module} andalso
+            lists:any(fun shigoto_behaviour/1, Module:module_info(attributes))
+    of
+        true -> [Module];
+        false -> []
+    end;
+worker(_NotAModule) ->
+    [].
+
+-spec shigoto_behaviour(term()) -> boolean().
+shigoto_behaviour({Key, Behaviours}) when
+    (Key =:= behaviour orelse Key =:= behavior), is_list(Behaviours)
+->
+    lists:member(shigoto_worker, Behaviours);
+shigoto_behaviour(_Attribute) ->
+    false.
 
 -spec lua() -> [asobi_extension:token()].
 lua() ->
