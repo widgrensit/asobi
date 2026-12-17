@@ -393,22 +393,12 @@ empty_phases_does_not_finish() ->
 %% Spawn a fake player session and register it in the pg group the world
 %% server monitors via find_player_pid/1. Killing this pid triggers the
 %% world_server's 'DOWN' handler.
-fake_session(PlayerId) ->
-    Pid = spawn(fun Loop() ->
-        receive
-            stop -> ok;
-            _ -> Loop()
-        end
-    end),
-    ok = pg:join(nova_scope, {player, PlayerId}, Pid),
-    Pid.
-
 player_ttl_zero_removes_on_down() ->
     %% Default behavior: WS drop with no reconnect policy should fully clean
     %% up the player. Without this, the zone accumulates zombie entities.
     Ctx = #{world_pid := Pid} = start_world(),
     PlayerId = <<"ttl0">>,
-    SessionPid = fake_session(PlayerId),
+    SessionPid = asobi_test_helpers:fake_session(PlayerId),
     asobi_world_server:join(Pid, PlayerId),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
@@ -421,7 +411,7 @@ player_ttl_minus_one_keeps_on_down() ->
     %% The game module manages reconnection state itself.
     Ctx = #{world_pid := Pid} = start_world(#{player_ttl_ms => -1}),
     PlayerId = <<"ttlneg">>,
-    SessionPid = fake_session(PlayerId),
+    SessionPid = asobi_test_helpers:fake_session(PlayerId),
     asobi_world_server:join(Pid, PlayerId),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
@@ -434,7 +424,7 @@ player_ttl_grace_starts_grace() ->
     %% grace flow; player count stays at 1 during the grace window.
     Ctx = #{world_pid := Pid} = start_world(#{player_ttl_ms => 5_000}),
     PlayerId = <<"ttlgrace">>,
-    SessionPid = fake_session(PlayerId),
+    SessionPid = asobi_test_helpers:fake_session(PlayerId),
     asobi_world_server:join(Pid, PlayerId),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
@@ -472,7 +462,12 @@ join_three_sets_zone_pid() ->
 %% join/2 (test-only, no session registered) is exactly that case.
 join_with_no_live_session_does_not_crash() ->
     Ctx = #{world_pid := Pid, instance_pid := InstancePid} = start_world(),
-    PlayerId = ~"no_session",
+    %% This test asserts the SESSION-LESS path, so the assertion below is only
+    %% meaningful while nobody is registered under this id. A leftover session
+    %% from another module would silently turn it into a different test - and
+    %% the id was shared verbatim with asobi_match_server_tests until now.
+    PlayerId = ~"no_session_world",
+    ok = asobi_test_helpers:assert_no_session(PlayerId),
     ?assertEqual(ok, asobi_world_server:join(Pid, PlayerId)),
     ?assert(is_process_alive(Pid)),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
@@ -499,7 +494,7 @@ join_with_no_live_session_does_not_crash() ->
 reconnect_with_no_live_session_returns_error() ->
     Ctx = #{world_pid := Pid} = start_world(#{player_ttl_ms => 5_000}),
     PlayerId = ~"reconnect_no_session",
-    SessionPid = fake_session(PlayerId),
+    SessionPid = asobi_test_helpers:fake_session(PlayerId),
     ?assertEqual(ok, asobi_world_server:join(Pid, PlayerId)),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
@@ -516,15 +511,16 @@ reconnect_with_no_live_session_returns_error() ->
 failed_reconnect_leaves_grace_intact() ->
     Ctx = #{world_pid := Pid} = start_world(#{player_ttl_ms => 5_000}),
     PlayerId = ~"retry_after_no_session",
-    S1 = fake_session(PlayerId),
+    S1 = asobi_test_helpers:fake_session(PlayerId),
     ?assertEqual(ok, asobi_world_server:join(Pid, PlayerId)),
     exit(S1, kill),
     timer:sleep(100),
     ?assertEqual({error, no_live_session}, asobi_world_server:reconnect(Pid, PlayerId)),
     {_StateName, #{reconnect_state := #{disconnected := #{PlayerId := _}}}} = sys:get_state(Pid),
-    _S2 = fake_session(PlayerId),
-    ?assertEqual(ok, asobi_world_server:reconnect(Pid, PlayerId)),
-    ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
+    asobi_test_helpers:with_session(PlayerId, fun() ->
+        ?assertEqual(ok, asobi_world_server:reconnect(Pid, PlayerId)),
+        ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid)))
+    end),
     stop_world(Ctx).
 
 %% --- listing_info/1 (pure projection, no world needed) ---
@@ -853,7 +849,7 @@ seats_with_session() ->
     Ctx = #{world_pid := Pid} = start_world(),
     try
         PlayerId = ~"require_session_present",
-        SessionPid = fake_session(PlayerId),
+        SessionPid = asobi_test_helpers:fake_session(PlayerId),
         try
             ?assertEqual(ok, asobi_world_server:join_if_session(Pid, PlayerId)),
             ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid)))
@@ -865,9 +861,11 @@ seats_with_session() ->
     end.
 
 %% sys:get_state/1 is term(); narrow before indexing rather than reading a
-%% field out of an unknown shape. `pid() | undefined` because the caller hands
-%% this `asobi_world_instance:get_child/2`, which can answer either - the guard
-%% then makes `undefined` a loud function_clause.
+%% field out of an unknown shape.
+%% `pid() | undefined` and not `pid()`: the caller hands this
+%% `asobi_world_instance:get_child/2`, which can answer `undefined`. The guard
+%% then makes that a loud function_clause rather than a defaulted read - what
+%% the spec must not do is claim an input the call site cannot guarantee.
 -spec zone_config(pid() | undefined) -> map().
 zone_config(ZoneManager) when is_pid(ZoneManager) ->
     case sys:get_state(ZoneManager) of
@@ -895,7 +893,7 @@ dies_in_hook() ->
     Ctx = #{world_pid := Pid} = start_world(),
     try
         PlayerId = ~"dies_in_hook",
-        SessionPid = fake_session(PlayerId),
+        SessionPid = asobi_test_helpers:fake_session(PlayerId),
         meck:new(asobi_game_join, [passthrough, no_link]),
         try
             meck:expect(asobi_game_join, invoke, fun(Mod, P, C, GS) ->
