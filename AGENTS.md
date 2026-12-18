@@ -12,7 +12,7 @@ asobi ships the backend pieces indie 2D multiplayer devs would otherwise
 rebuild: auth, players, matches, matchmaker, chat, social, leaderboards,
 economy, inventory, tournaments, votes, phases, worlds, presence, storage,
 notifications, and IAP verification. Transport is REST + WebSocket over Nova
-(Cowboy); persistence is Kura over PostgreSQL (pgo).
+(Cowboy); persistence is Kura over PostgreSQL (minato).
 
 - **Public and brand-neutral.** This repo is engine-agnostic and carries no
   commercial coupling. Never add anything that names a hosted product, a
@@ -23,9 +23,10 @@ notifications, and IAP verification. Transport is REST + WebSocket over Nova
   not try to cluster a single match across hosts.
 - **No media relay.** No UDP/TURN/SIP/WebRTC/voice. Pair with a UDP relay
   externally if sub-3ms physics is needed.
-- **Lua lives elsewhere.** asobi has no luerl or scripting deps. The `game.*`
-  Lua runtime and Docker image are a separate downstream app; keep Lua
-  integration out of this library.
+- **Lua is part of this library.** The `game.*` Lua runtime lives under
+  `src/lua/`, on `luerl`, and the `Dockerfile` here builds the image that
+  runs a directory of Lua scripts. A game is written in Lua or as an Erlang
+  module; both go through the same match and world servers.
 
 Before any change that adds a module, behaviour, API surface, or dependency -
 especially one motivated by a single game's need - run it past the
@@ -61,13 +62,15 @@ assumption about the driver, which is how #296 shipped.
 green. Run the full suite and fix any pre-existing failures before starting
 new work.
 
-CI (Taure/erlang-ci) additionally runs dependency audit; eqwalize/lint/mutate
-are not wired in this repo (eqwalize panics on OTP 29) - add them here if that
-changes.
+CI (Taure/erlang-ci) additionally runs dependency audit, `elp lint` and
+`elp eqwalize`. eqwalize is scoped to the modules a pull request touches, test
+modules included, so an old type error in a file you edit fails your pull
+request: run `elp eqwalize <module>` on each one. Mutation testing is not
+wired in CI.
 
 ## Conventions
 
-- **OTP 29.0.2**, rebar `3.27.0` (pinned in `.tool-versions`). `rebar3` only,
+- **OTP 29.0.2**, rebar `3.28.0` (pinned in `.tool-versions`). `rebar3` only,
   never raw `erl`.
 - `~"..."` sigil for binaries, never `<<"...">>`.
 - No `lists:foldl/foldr` - list comprehensions + `maps:from_list`, or explicit
@@ -112,7 +115,7 @@ asobi_sup (one_for_one)
   `asobi_router`; cross-cutting behaviour is Nova plugins under `src/plugins/`
   (`asobi_auth_plugin`, `asobi_rate_limit_plugin`,
   `asobi_security_headers_plugin`).
-- **Matches** are supervised `gen_server`s with ETS state backup for
+- **Matches** are supervised `gen_statem`s with ETS state backup for
   crash recovery. **Worlds** use lazy zones, spatial-grid indexing, and
   adaptive tick rates. **Matchmaker** strategies (`fill`, `skill_based`) are
   pluggable via the `asobi_matchmaker_strategy` behaviour.
@@ -122,7 +125,7 @@ asobi_sup (one_for_one)
   presence via `pg`.
 
 Deps: `nova`, `kura` + `kura_postgres`, `nova_auth`, `nova_auth_oidc`,
-`nova_resilience`, `seki`, `shigoto`. Full internal map:
+`nova_resilience`, `seki`, `shigoto`, `luerl`. Full internal map:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Decisions live in ADRs
@@ -146,6 +149,4 @@ Conventional commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`,
 and read current state before branching. No `Co-Authored-By` trailer and no
 "Generated with Claude" branding on any commit or PR. Every merge to `main`
 tags a release, so keep each PR coherent. CI is `Taure/erlang-ci` (audit, CT,
-dependency submission, summary) pinned to an exact SHA.
-</content>
-</invoke>
+dependency submission, summary) pinned to a release tag.

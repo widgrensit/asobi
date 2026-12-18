@@ -31,3 +31,13 @@ function churn(n)
   end
   return last
 end
+
+-- Runs for a long time without keeping anything, so a deadline stops it and
+-- the heap budget cannot.
+function spin(n)
+  local x = 0
+  for i = 1, n do
+    x = x + i
+  end
+  return x
+end

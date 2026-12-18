@@ -16,7 +16,7 @@ cluster-safe). Where this file and a guide disagree, the guide wins.
 |-------|-----------|
 | HTTP / REST | Nova (Cowboy) |
 | WebSocket | Nova WebSocket (Cowboy) |
-| Database | Kura with `kura_backend_postgres`, over pgo |
+| Database | Kura with `kura_backend_postgres`, over minato |
 | Authentication | nova_auth, nova_auth_oidc |
 | Rate limiting / resilience | seki, nova_resilience |
 | Lua runtime | Luerl |
