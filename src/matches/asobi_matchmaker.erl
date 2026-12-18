@@ -385,9 +385,10 @@ handle_cast(_Msg, State) ->
 handle_info(tick, #{tickets := Tickets, tick_interval := Interval, max_wait := MaxWait} = State) ->
     Now = erlang:system_time(millisecond),
     {Matched, Expired, Remaining} = process_tickets(Tickets, Now, MaxWait),
-    FailedGroups = spawn_matches(Matched),
+    {Seatable, Later} = one_group_per_player(Matched),
+    FailedGroups = spawn_matches(Seatable),
     notify_expired(Expired),
-    Remaining1 = requeue_failed(lists:flatten(FailedGroups), Remaining),
+    Remaining1 = requeue_failed(Later ++ lists:flatten(FailedGroups), Remaining),
     erlang:send_after(Interval, self(), tick),
     ok = publish(Remaining1),
     {noreply, State#{tickets => Remaining1}};
@@ -511,6 +512,26 @@ resolve_strategy(#{strategy := Strategy}) when is_atom(Strategy) ->
     end;
 resolve_strategy(_) ->
     asobi_matchmaker_fill.
+
+%% A player queued in several modes can be in several groups of one pass, and
+%% the seat the first of them gives is not visible until its join lands, which
+%% is after this pass. So a pass seats a player once. Their other groups go
+%% back in the queue untouched and meet the screen on the next pass.
+-spec one_group_per_player([[map()]]) -> {[[map()]], [map()]}.
+one_group_per_player(Groups) ->
+    one_group_per_player(Groups, #{}, [], []).
+
+one_group_per_player([], _Placed, Seatable, Later) ->
+    {lists:reverse(Seatable), Later};
+one_group_per_player([Group | Rest], Placed, Seatable, Later) ->
+    PlayerIds = player_ids(Group),
+    case [PlayerId || PlayerId <- PlayerIds, is_map_key(PlayerId, Placed)] of
+        [] ->
+            Placed1 = maps:merge(Placed, maps:from_keys(PlayerIds, true)),
+            one_group_per_player(Rest, Placed1, [Group | Seatable], Later);
+        [_ | _] ->
+            one_group_per_player(Rest, Placed, Seatable, Group ++ Later)
+    end.
 
 -spec spawn_matches([[map()]]) -> [[map()]].
 spawn_matches(Groups) ->

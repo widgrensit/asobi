@@ -780,8 +780,10 @@ handle_message(
                         encode_reply(Cid, ~"matchmaker.queued", Meta#{
                             ticket_id => TicketId, status => ~"pending"
                         });
-                    {error, Refused} ->
-                        encode_error(Cid, atom_to_binary(Refused), #{type => ~"matchmaker.add"})
+                    {error, queue_full} ->
+                        encode_error(Cid, ~"queue_full", #{type => ~"matchmaker.add"});
+                    {error, already_in_match} ->
+                        encode_error(Cid, ~"already_in_match", #{type => ~"matchmaker.add"})
                 end
         end,
     {reply, {text, Reply}, State};

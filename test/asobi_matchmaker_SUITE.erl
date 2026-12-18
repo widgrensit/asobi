@@ -27,6 +27,7 @@
     queue_snapshot_never_waits_on_the_matchmaker/1,
     seated_players_do_not_pile_up_matches/1,
     held_ticket_is_dropped_at_spawn/1,
+    one_seat_across_modes_in_one_pass/1,
     offline_ticket_is_dropped_at_spawn/1,
     deferred_presence_is_seated/1,
     matchmaker_waits_at_match_max/1
@@ -57,6 +58,7 @@ all() ->
         waiting_timeout_reaches_a_matchmade_match,
         seated_players_do_not_pile_up_matches,
         held_ticket_is_dropped_at_spawn,
+        one_seat_across_modes_in_one_pass,
         offline_ticket_is_dropped_at_spawn,
         deferred_presence_is_seated,
         matchmaker_waits_at_match_max
@@ -475,6 +477,44 @@ held_ticket_is_dropped_at_spawn(Config) ->
     after
         asobi_match_server:cancel(Waiting),
         asobi_test_helpers:release_session(~"held1", Held),
+        offline(Sessions),
+        restore_modes(Prev)
+    end,
+    Config.
+
+%% Two players queue in two backfill modes at once, so one pass forms a group
+%% per mode. The seat the first group gives is not visible yet when the second
+%% is screened, and each player used to end up held by a match in each mode.
+one_seat_across_modes_in_one_pass(Config) ->
+    Prev = application:get_env(asobi, game_modes),
+    Mode = #{
+        module => asobi_test_game,
+        match_size => 2,
+        min_players => 4,
+        max_players => 4,
+        listed => true
+    },
+    application:set_env(asobi, game_modes, #{~"burst_a" => Mode, ~"burst_b" => Mode}),
+    Sessions = online([~"burst1", ~"burst2"]),
+    try
+        Tickets = [
+            begin
+                {ok, TicketId, _} = asobi_matchmaker:add(PlayerId, #{mode => M}),
+                TicketId
+            end
+         || M <- [~"burst_a", ~"burst_b"], PlayerId <- [~"burst1", ~"burst2"]
+        ],
+        timer:sleep(3500),
+        Matches = [
+            Match
+         || M <- [~"burst_a", ~"burst_b"], Match <- asobi_match_lobby:list_matches(#{mode => M})
+        ],
+        ?assertMatch([#{player_count := 2}], Matches),
+        ?assertEqual(
+            [{error, not_found} || _ <- Tickets],
+            [asobi_matchmaker:get_ticket(TicketId) || TicketId <- Tickets]
+        )
+    after
         offline(Sessions),
         restore_modes(Prev)
     end,
