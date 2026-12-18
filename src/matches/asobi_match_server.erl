@@ -246,8 +246,9 @@ init(Config) ->
 
 -spec waiting(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
-waiting(enter, _OldState, _State) ->
-    {keep_state_and_data, [{state_timeout, ?WAITING_TIMEOUT, waiting_timeout}]};
+waiting(enter, _OldState, #{config := Config}) ->
+    Timeout = maps:get(waiting_timeout, Config, ?WAITING_TIMEOUT),
+    {keep_state_and_data, [{state_timeout, Timeout, waiting_timeout}]};
 waiting({call, From}, {join, PlayerId, Ctx}, State) ->
     handle_join(From, PlayerId, Ctx, State);
 waiting({call, From}, get_info, State) ->

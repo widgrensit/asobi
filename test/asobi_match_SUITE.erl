@@ -79,14 +79,15 @@ match_full(Config) ->
 match_waiting_timeout(_Config) ->
     {ok, Pid} = asobi_match_sup:start_match(#{
         game_module => asobi_test_game,
-        min_players => 10
+        min_players => 10,
+        waiting_timeout => 100
     }),
     true = is_pid(Pid),
     Ref = monitor(process, Pid),
     ok = asobi_match_server:join(Pid, ~"player1"),
     receive
         {'DOWN', Ref, process, Pid, {shutdown, timeout}} -> ok
-    after 65000 ->
+    after 5000 ->
         error(timeout_not_triggered)
     end.
 

@@ -75,7 +75,7 @@ match_server_test_() ->
         {"resume when not paused errors", fun resume_not_paused/0},
         {timeout, 15, {"cancel from running finishes match", fun cancel_match/0}},
         {timeout, 15, {"cancel from paused finishes match", fun cancel_from_paused/0}},
-        {timeout, 70, {"waiting timeout stops match", fun waiting_timeout/0}},
+        {"waiting timeout stops match", fun waiting_timeout/0},
         {"get_info works in all states", fun get_info_all_states/0},
         {"state backup and recovery", fun state_backup_recovery/0},
         {"generate_id produces valid uuidv7", fun generate_id_format/0},
@@ -303,13 +303,13 @@ cancel_from_paused() ->
     end.
 
 waiting_timeout() ->
-    Pid = start_match(#{min_players => 10}),
+    Pid = start_match(#{min_players => 10, waiting_timeout => 100}),
     unlink(Pid),
     Ref = monitor(process, Pid),
     ok = asobi_match_server:join(Pid, ~"p1"),
     receive
         {'DOWN', Ref, process, Pid, {shutdown, timeout}} -> ok
-    after 65000 ->
+    after 5000 ->
         ?assert(false)
     end.
 

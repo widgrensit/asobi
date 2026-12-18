@@ -64,7 +64,9 @@ quick_play  = true   -- so match.find_or_create can bring the other two in
 listed      = true   -- so match.list can find it too
 ```
 
-It gives up at `?WAITING_TIMEOUT` (60s) if the fourth never arrives.
+It gives up after 60 seconds if the fourth never arrives. An Erlang caller of
+`asobi_match_sup:start_match/1` can change that with `waiting_timeout`, in
+milliseconds; mode config does not read it.
 
 Before asobi v0.85.0 the matchmaker overwrote `min_players` with `match_size`,
 so declaring it was silently ignored and a waiting lobby needed an Erlang module
