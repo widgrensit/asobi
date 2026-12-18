@@ -30,6 +30,8 @@ match_size     = 4                          -- required, positive integer
 max_players    = 10                         -- optional, defaults to match_size
 min_players    = 4                          -- optional, defaults to match_size; higher than
                                             -- match_size spawns a match that waits for backfill
+waiting_timeout = 120000                    -- optional, ms a match waits for min_players
+                                            -- (default 60000, at most one hour)
 strategy       = "fill"                     -- optional, "fill" | "skill_based"
 bots           = { script = "bots/ai.lua", min_players = 4 } -- optional; min_players defaults to match_size, enabled defaults to true
 game_type      = "world"                    -- optional, "match" (default) or "world"
@@ -348,6 +350,7 @@ read_match_globals(ScriptPath, St) ->
     BorderBand = read_global_number(~"border_band", St),
     EmptyGraceMs = read_global_int(~"empty_grace_ms", St),
     PlayerTtlMs = read_global_int(~"player_ttl_ms", St),
+    WaitingTimeout = read_waiting_timeout(ScriptPath, St),
     case MatchSize of
         undefined ->
             {error, {ScriptPath, ~"match_size global is required"}};
@@ -387,7 +390,8 @@ read_match_globals(ScriptPath, St) ->
             %% min_players; nothing could set it. Omitted here it defaults to
             %% match_size downstream, so declaring nothing changes nothing.
             Config17 = maybe_add_int(Config16, min_players, MinPlayers),
-            {ok, Config17};
+            Config18 = maybe_add_int(Config17, waiting_timeout, WaitingTimeout),
+            {ok, Config18};
         _ ->
             {error, {ScriptPath, ~"match_size must be a positive integer"}}
     end.
@@ -717,7 +721,12 @@ read_global_bool_strict(Name, ScriptPath, St) ->
             warn_ignored_global(Name, ScriptPath, unreadable, describe({Class, Reason}))
     end.
 
--spec warn_ignored_global(binary(), file:filename_all(), atom(), binary()) -> undefined.
+-spec warn_ignored_global(
+    binary(),
+    file:filename_all(),
+    not_a_boolean | unreadable | not_a_number | out_of_range,
+    binary()
+) -> undefined.
 warn_ignored_global(Name, ScriptPath, Reason, Value) ->
     ?LOG_WARNING(#{
         event => lua_config_global_ignored,
@@ -725,9 +734,35 @@ warn_ignored_global(Name, ScriptPath, Reason, Value) ->
         global => Name,
         reason => Reason,
         value => Value,
-        hint => ~"expected true or false; the mode default applies"
+        hint => hint(Reason)
     }),
     undefined.
+
+hint(not_a_boolean) -> ~"expected true or false; the mode default applies";
+hint(unreadable) -> ~"expected true or false; the mode default applies";
+hint(not_a_number) -> ~"expected milliseconds, from 1 up to one hour; the default applies";
+hint(out_of_range) -> ~"expected milliseconds, from 1 up to one hour; the default applies".
+
+%% A match refuses to start on a timeout it does not accept, so a value it
+%% would refuse is dropped here, where the script that wrote it can be named.
+read_waiting_timeout(ScriptPath, St) ->
+    case luerl:get_table_keys([~"waiting_timeout"], St) of
+        {ok, nil, _} ->
+            undefined;
+        {ok, Val, _} when is_number(Val) ->
+            Timeout = trunc(Val),
+            case asobi_match_server:valid_waiting_timeout(Timeout) of
+                true -> Timeout;
+                false -> ignored_waiting_timeout(ScriptPath, out_of_range, Val)
+            end;
+        {ok, Val, _} ->
+            ignored_waiting_timeout(ScriptPath, not_a_number, Val);
+        _ ->
+            undefined
+    end.
+
+ignored_waiting_timeout(ScriptPath, Reason, Val) ->
+    warn_ignored_global(~"waiting_timeout", ScriptPath, Reason, describe(Val)).
 
 read_global_string(Name, St) ->
     case luerl:get_table_keys([Name], St) of

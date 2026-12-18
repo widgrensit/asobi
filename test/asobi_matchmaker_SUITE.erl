@@ -14,6 +14,7 @@
     add_distinct_modes_new_ticket/1,
     add_distinct_players_new_ticket/1,
     min_players_above_match_size_spawns_a_waiting_match/1,
+    waiting_timeout_reaches_a_matchmade_match/1,
     add_default_mode_idempotent/1,
     remove_then_readd_new_ticket/1,
     selfmatch_group_rejected/1,
@@ -47,7 +48,8 @@ all() ->
         spawn_retry_bounded_then_gives_up,
         queue_snapshot_reports_waiting_by_mode,
         queue_snapshot_never_waits_on_the_matchmaker,
-        min_players_above_match_size_spawns_a_waiting_match
+        min_players_above_match_size_spawns_a_waiting_match,
+        waiting_timeout_reaches_a_matchmade_match
     ].
 
 init_per_suite(Config) ->
@@ -364,6 +366,40 @@ min_players_above_match_size_spawns_a_waiting_match(Config) ->
         %% The fourth clears the threshold.
         ok = asobi_match_server:join(Pid, ~"wp4"),
         ?assertMatch(#{status := running, player_count := 4}, asobi_match_server:get_info(Pid))
+    after
+        case Prev of
+            {ok, P} -> application:set_env(asobi, game_modes, P);
+            undefined -> application:unset_env(asobi, game_modes)
+        end
+    end,
+    Config.
+
+%% Driven through the real matchmaker tick for the same reason as above: the
+%% matchmaker builds the start config from named keys, so a key it does not
+%% forward is silently inert on this route.
+waiting_timeout_reaches_a_matchmade_match(Config) ->
+    Prev = application:get_env(asobi, game_modes),
+    application:set_env(asobi, game_modes, #{
+        ~"shortwait" => #{
+            module => asobi_test_game,
+            match_size => 2,
+            min_players => 4,
+            max_players => 8,
+            waiting_timeout => 1500,
+            listed => true
+        }
+    }),
+    try
+        {ok, _, _} = asobi_matchmaker:add(~"sw1", #{mode => ~"shortwait"}),
+        {ok, _, _} = asobi_matchmaker:add(~"sw2", #{mode => ~"shortwait"}),
+        Match = wait_for_listed_match(~"shortwait", 40),
+        {ok, Pid} = asobi_match_server:whereis(maps:get(match_id, Match)),
+        Ref = monitor(process, Pid),
+        receive
+            {'DOWN', Ref, process, Pid, Reason} -> ?assertEqual({shutdown, timeout}, Reason)
+        after 5000 ->
+            ct:fail("the match did not give up at the mode's waiting_timeout")
+        end
     after
         case Prev of
             {ok, P} -> application:set_env(asobi, game_modes, P);

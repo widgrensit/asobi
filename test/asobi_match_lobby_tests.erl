@@ -47,15 +47,15 @@ started(Start) ->
 
 stop_named(Name) ->
     case whereis(Name) of
-        undefined ->
-            ok;
-        Pid ->
+        Pid when is_pid(Pid) ->
             Ref = monitor(process, Pid),
             exit(Pid, shutdown),
             receive
                 {'DOWN', Ref, process, Pid, _} -> ok
             after 2000 -> ok
-            end
+            end;
+        _ ->
+            ok
     end.
 
 %% Unlinked: see the note in asobi_match_server_tests (asobi#376).
@@ -84,6 +84,8 @@ match_lobby_test_() ->
     {setup, fun setup/0, fun cleanup/1, [
         {"find_or_create spawns when the mode has no live match (#482)",
             fun foc_spawns_when_none/0},
+        {"find_or_create hands the mode's waiting_timeout to the match",
+            fun foc_forwards_waiting_timeout/0},
         {"find_or_create reuses a listed, joinable match with room (#482)",
             fun foc_reuses_existing/0},
         {"find_or_create REFUSES a non-quick_play mode, so ranked stays matchmaker-only (#482)",
@@ -271,6 +273,16 @@ foc_spawns_when_none() ->
         {ok, Pid, Info} = asobi_match_lobby:find_or_create_unsafe(~"foc_a", ~"p1"),
         ?assert(is_pid(Pid)),
         ?assertEqual(~"foc_a", maps:get(mode, Info)),
+        stop_match(Pid)
+    after
+        restore_modes(Prev)
+    end.
+
+foc_forwards_waiting_timeout() ->
+    Prev = foc_mode(~"foc_wait", #{waiting_timeout => 90000}),
+    try
+        {ok, Pid, _} = asobi_match_lobby:find_or_create_unsafe(~"foc_wait", ~"p1"),
+        ?assertMatch({_, #{waiting_timeout := 90000}}, sys:get_state(Pid)),
         stop_match(Pid)
     after
         restore_modes(Prev)

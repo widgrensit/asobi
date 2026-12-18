@@ -35,6 +35,7 @@ the place to put callback hardening.
 -export([reconnect/2]).
 -export([listing_info/1]).
 -export([whereis/1]).
+-export([valid_waiting_timeout/1]).
 
 -define(PG_SCOPE, nova_scope).
 -export([start_vote/2, cast_vote/4, use_veto/3, broadcast_event/3, set_joinable/2]).
@@ -49,6 +50,9 @@ the place to put callback hardening.
 -define(DEFAULT_MAX_PLAYERS, 10).
 -define(WAITING_TIMEOUT, 60000).
 -define(MAX_WAITING_TIMEOUT, 3600000).
+%% A limit of our own, well under what a timer takes: a tick further apart
+%% than this is a mistake, not a rate.
+-define(MAX_TICK_RATE, 16#ffffffff).
 -define(STATE_TABLE, asobi_match_state).
 %% #304: mirrors asobi_ws_handler's ?WS_MAX_PAYLOAD_BYTES. game.broadcast's
 %% payload is fanned out to every player in the match, so an unbounded
@@ -180,17 +184,30 @@ whereis(MatchId) ->
 -spec callback_mode() -> gen_statem:callback_mode_result().
 callback_mode() -> [state_functions, state_enter].
 
-%% Checked before anything else: the timeout is first used on entering
-%% `waiting`, after the start has been acknowledged, where a bad value would
-%% crash the match on every restart and take the supervisor with it.
--spec init(map()) -> {ok, atom(), map()} | {stop, {bad_config, waiting_timeout}}.
+%% Checked before anything else: both values are first used as a state
+%% timeout, after the start has been acknowledged, where a bad one would crash
+%% the match on every restart and take the supervisor with it.
+-spec init(map()) -> {ok, atom(), map()} | {stop, {bad_config, waiting_timeout | tick_rate}}.
 init(Config) ->
-    case maps:get(waiting_timeout, Config, ?WAITING_TIMEOUT) of
-        Timeout when is_integer(Timeout), Timeout > 0, Timeout =< ?MAX_WAITING_TIMEOUT ->
-            init(Config, Timeout);
-        _ ->
-            {stop, {bad_config, waiting_timeout}}
+    WaitingTimeout = maps:get(waiting_timeout, Config, ?WAITING_TIMEOUT),
+    TickRate = maps:get(tick_rate, Config, ?DEFAULT_TICK_RATE),
+    case {valid_waiting_timeout(WaitingTimeout), valid_tick_rate(TickRate)} of
+        {true, true} -> init(Config, WaitingTimeout);
+        {false, _} -> {stop, {bad_config, waiting_timeout}};
+        {true, false} -> {stop, {bad_config, tick_rate}}
     end.
+
+-doc """
+Whether a value is accepted as a match's `waiting_timeout`: an integer number
+of milliseconds from 1 up to one hour.
+""".
+-spec valid_waiting_timeout(term()) -> boolean().
+valid_waiting_timeout(Timeout) ->
+    is_integer(Timeout) andalso Timeout > 0 andalso Timeout =< ?MAX_WAITING_TIMEOUT.
+
+-spec valid_tick_rate(term()) -> boolean().
+valid_tick_rate(TickRate) ->
+    is_integer(TickRate) andalso TickRate > 0 andalso TickRate =< ?MAX_TICK_RATE.
 
 -spec init(map(), pos_integer()) -> {ok, atom(), map()}.
 init(Config, WaitingTimeout) ->
