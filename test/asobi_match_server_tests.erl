@@ -343,7 +343,8 @@ tick_rate_refused() ->
         )
      || TickRate <- [0, -1, 1.5, infinity, foo, 16#100000000]
     ],
-    ok.
+    {ok, Pid} = asobi_match_server:start_link(Base#{tick_rate => 16#ffffffff}),
+    gen_statem:stop(Pid).
 
 get_info_all_states() ->
     Pid = start_match(),

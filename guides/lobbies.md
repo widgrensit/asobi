@@ -125,8 +125,8 @@ away one specific player rather than everybody, return `nil` from
 
 ### The waiting timeout
 
-A match that does not reach `min_players` within 60 seconds stops itself. Fine
-for quick play; too short if you want players assembling at their own pace.
+A match that does not reach `min_players` within 60 seconds stops itself, by
+default. Fine for quick play; too short if you want players assembling at their own pace.
 
 Set `waiting_timeout` on the mode to change it. The value is in milliseconds,
 from 1 up to one hour:
@@ -146,7 +146,7 @@ from, so a bad value there, or from a caller of
 `asobi_match_sup:start_match/1`, makes the match refuse to start with
 `{error, {bad_config, waiting_timeout}}`.
 
-A waiting match counts toward `match_max` for as long as it waits, so a long
+A waiting match counts towards `match_max` for as long as it waits, so a long
 timeout on a mode that rarely fills holds those slots. `match_max` refuses
 `match.find_or_create` past the cap; it does not stop the matchmaker from
 spawning, so keep the timeout short on a mode the matchmaker fills.

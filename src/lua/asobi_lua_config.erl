@@ -721,7 +721,12 @@ read_global_bool_strict(Name, ScriptPath, St) ->
             warn_ignored_global(Name, ScriptPath, unreadable, describe({Class, Reason}))
     end.
 
--spec warn_ignored_global(binary(), file:filename_all(), atom(), binary()) -> undefined.
+-spec warn_ignored_global(
+    binary(),
+    file:filename_all(),
+    not_a_boolean | unreadable | not_a_number | out_of_range,
+    binary()
+) -> undefined.
 warn_ignored_global(Name, ScriptPath, Reason, Value) ->
     ?LOG_WARNING(#{
         event => lua_config_global_ignored,

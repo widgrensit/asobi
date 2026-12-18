@@ -50,6 +50,8 @@ the place to put callback hardening.
 -define(DEFAULT_MAX_PLAYERS, 10).
 -define(WAITING_TIMEOUT, 60000).
 -define(MAX_WAITING_TIMEOUT, 3600000).
+%% A limit of our own, well under what a timer takes: a tick further apart
+%% than this is a mistake, not a rate.
 -define(MAX_TICK_RATE, 16#ffffffff).
 -define(STATE_TABLE, asobi_match_state).
 %% #304: mirrors asobi_ws_handler's ?WS_MAX_PAYLOAD_BYTES. game.broadcast's

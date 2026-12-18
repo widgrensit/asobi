@@ -163,6 +163,8 @@ Shorthand (Erlang module only):
 | `module` | required | Erlang module or `{lua, "path.lua"}` |
 | `match_size` | `2` | Players needed to start a match |
 | `max_players` | `match_size` for matches, `500` for worlds | Maximum players per instance |
+| `min_players` | `match_size` | Players a match needs before its loop starts. Higher than `match_size` makes it wait for backfill |
+| `waiting_timeout` | `60000` | Milliseconds a match waits for `min_players`, from 1 up to 3600000. A value outside that makes every match of the mode refuse to start with `{bad_config, waiting_timeout}` |
 | `strategy` | `fill` | Matchmaking strategy: `fill`, `skill_based`, or a custom module |
 | `skill_window` | `200` | Initial skill difference allowed (`skill_based` only) |
 | `skill_expand_rate` | `50` | Window expansion per 5 seconds (`skill_based` only) |
