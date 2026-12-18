@@ -98,14 +98,19 @@ state_words_measured() ->
     Small = churn_state(500),
     Large = churn_state(60_000),
     {ok, _, _} = asobi_lua_loader:call(churn, [1], Small, 5_000),
-    SmallWords = asobi_lua_loader:state_words(),
+    SmallWords = measured_words(),
     {ok, _, _} = asobi_lua_loader:call(churn, [1], Large, 5_000),
-    LargeWords = asobi_lua_loader:state_words(),
+    LargeWords = measured_words(),
     ?assert(SmallWords > 0),
     ?assert(LargeWords > 10 * SmallWords),
     %% The worker's heap after the copy is the state, so the measurement
     %% tracks what walking the term would have cost to find out.
     ?assert(LargeWords >= erts_debug:flat_size(Large)).
+
+measured_words() ->
+    case asobi_lua_loader:state_words() of
+        Words when is_integer(Words) -> Words
+    end.
 
 %% The measurement used to ride on the result message, which a callback killed
 %% on heap, time or reductions never sends - so the metric went dark on exactly
