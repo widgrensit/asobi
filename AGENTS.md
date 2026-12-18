@@ -12,7 +12,7 @@ asobi ships the backend pieces indie 2D multiplayer devs would otherwise
 rebuild: auth, players, matches, matchmaker, chat, social, leaderboards,
 economy, inventory, tournaments, votes, phases, worlds, presence, storage,
 notifications, and IAP verification. Transport is REST + WebSocket over Nova
-(Cowboy); persistence is Kura over PostgreSQL (pgo).
+(Cowboy); persistence is Kura over PostgreSQL (minato).
 
 - **Public and brand-neutral.** This repo is engine-agnostic and carries no
   commercial coupling. Never add anything that names a hosted product, a
@@ -23,9 +23,10 @@ notifications, and IAP verification. Transport is REST + WebSocket over Nova
   not try to cluster a single match across hosts.
 - **No media relay.** No UDP/TURN/SIP/WebRTC/voice. Pair with a UDP relay
   externally if sub-3ms physics is needed.
-- **Lua lives elsewhere.** asobi has no luerl or scripting deps. The `game.*`
-  Lua runtime and Docker image are a separate downstream app; keep Lua
-  integration out of this library.
+- **Lua is part of this library.** The `game.*` Lua runtime lives under
+  `src/lua/`, on `luerl`, and the `Dockerfile` here builds the image that
+  runs a directory of Lua scripts. A game is written in Lua or as an Erlang
+  module; both go through the same match and world servers.
 
 Before any change that adds a module, behaviour, API surface, or dependency -
 especially one motivated by a single game's need - run it past the
@@ -112,7 +113,7 @@ asobi_sup (one_for_one)
   `asobi_router`; cross-cutting behaviour is Nova plugins under `src/plugins/`
   (`asobi_auth_plugin`, `asobi_rate_limit_plugin`,
   `asobi_security_headers_plugin`).
-- **Matches** are supervised `gen_server`s with ETS state backup for
+- **Matches** are supervised `gen_statem`s with ETS state backup for
   crash recovery. **Worlds** use lazy zones, spatial-grid indexing, and
   adaptive tick rates. **Matchmaker** strategies (`fill`, `skill_based`) are
   pluggable via the `asobi_matchmaker_strategy` behaviour.
@@ -122,7 +123,7 @@ asobi_sup (one_for_one)
   presence via `pg`.
 
 Deps: `nova`, `kura` + `kura_postgres`, `nova_auth`, `nova_auth_oidc`,
-`nova_resilience`, `seki`, `shigoto`. Full internal map:
+`nova_resilience`, `seki`, `shigoto`, `luerl`. Full internal map:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Decisions live in ADRs
