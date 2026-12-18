@@ -30,6 +30,8 @@ match_size     = 4                          -- required, positive integer
 max_players    = 10                         -- optional, defaults to match_size
 min_players    = 4                          -- optional, defaults to match_size; higher than
                                             -- match_size spawns a match that waits for backfill
+waiting_timeout = 120000                    -- optional, ms a match waits for min_players
+                                            -- (default 60000, at most one hour)
 strategy       = "fill"                     -- optional, "fill" | "skill_based"
 bots           = { script = "bots/ai.lua", min_players = 4 } -- optional; min_players defaults to match_size, enabled defaults to true
 game_type      = "world"                    -- optional, "match" (default) or "world"
@@ -731,25 +733,31 @@ warn_ignored_global(Name, ScriptPath, Reason, Value) ->
     }),
     undefined.
 
-hint(out_of_range) -> ~"expected milliseconds, from 1 up to one hour; the default applies";
-hint(_) -> ~"expected true or false; the mode default applies".
+hint(not_a_boolean) -> ~"expected true or false; the mode default applies";
+hint(unreadable) -> ~"expected true or false; the mode default applies";
+hint(not_a_number) -> ~"expected milliseconds, from 1 up to one hour; the default applies";
+hint(out_of_range) -> ~"expected milliseconds, from 1 up to one hour; the default applies".
 
-%% A match refuses to start on a timeout it does not accept, so a value out of
-%% range is dropped here, where the script that wrote it can be named.
+%% A match refuses to start on a timeout it does not accept, so a value it
+%% would refuse is dropped here, where the script that wrote it can be named.
 read_waiting_timeout(ScriptPath, St) ->
-    case read_global_int(~"waiting_timeout", St) of
-        undefined ->
+    case luerl:get_table_keys([~"waiting_timeout"], St) of
+        {ok, nil, _} ->
             undefined;
-        Timeout ->
+        {ok, Val, _} when is_number(Val) ->
+            Timeout = trunc(Val),
             case asobi_match_server:valid_waiting_timeout(Timeout) of
-                true ->
-                    Timeout;
-                false ->
-                    warn_ignored_global(
-                        ~"waiting_timeout", ScriptPath, out_of_range, describe(Timeout)
-                    )
-            end
+                true -> Timeout;
+                false -> ignored_waiting_timeout(ScriptPath, out_of_range, Val)
+            end;
+        {ok, Val, _} ->
+            ignored_waiting_timeout(ScriptPath, not_a_number, Val);
+        _ ->
+            undefined
     end.
+
+ignored_waiting_timeout(ScriptPath, Reason, Val) ->
+    warn_ignored_global(~"waiting_timeout", ScriptPath, Reason, describe(Val)).
 
 read_global_string(Name, St) ->
     case luerl:get_table_keys([Name], St) of

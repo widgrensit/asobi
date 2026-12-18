@@ -137,10 +137,13 @@ min_players     = 4
 waiting_timeout = 300000   -- five minutes to find the other two
 ```
 
-A value outside that range is not applied. From a Lua script it is dropped
-with a `lua_config_global_ignored` warning and the default stays. From Erlang
-mode config, or from a caller of `asobi_match_sup:start_match/1`, the match
-refuses to start with `{error, {bad_config, waiting_timeout}}`.
+A value outside that range, or one that is not a number, is not applied. From
+a Lua script it is dropped with a `lua_config_global_ignored` warning that
+names the script, and the default stays: failing the load there would stop hot
+reload for every mode over one typo. Erlang mode config has no loader to warn
+from, so a bad value there, or from a caller of
+`asobi_match_sup:start_match/1`, makes the match refuse to start with
+`{error, {bad_config, waiting_timeout}}`.
 
 A waiting match counts toward `match_max` for as long as it waits, so a long
 timeout on a mode that rarely fills holds those slots.
