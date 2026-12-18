@@ -8,6 +8,7 @@
     match_join_leave/1,
     match_full/1,
     match_waiting_timeout/1,
+    match_waiting_timeout_refused/1,
     match_invalid_input_survives/1,
     match_tick_executes/1
 ]).
@@ -18,6 +19,7 @@ all() ->
         match_join_leave,
         match_full,
         match_waiting_timeout,
+        match_waiting_timeout_refused,
         match_invalid_input_survives,
         match_tick_executes
     ].
@@ -80,7 +82,7 @@ match_waiting_timeout(_Config) ->
     {ok, Pid} = asobi_match_sup:start_match(#{
         game_module => asobi_test_game,
         min_players => 10,
-        waiting_timeout => 100
+        waiting_timeout => 500
     }),
     true = is_pid(Pid),
     Ref = monitor(process, Pid),
@@ -90,6 +92,14 @@ match_waiting_timeout(_Config) ->
     after 5000 ->
         error(timeout_not_triggered)
     end.
+
+match_waiting_timeout_refused(_Config) ->
+    Sup = whereis(asobi_match_sup),
+    ?assertEqual(
+        {error, {bad_config, waiting_timeout}},
+        asobi_match_sup:start_match(#{game_module => asobi_test_game, waiting_timeout => infinity})
+    ),
+    ?assertEqual(Sup, whereis(asobi_match_sup)).
 
 match_invalid_input_survives(_Config) ->
     {ok, Pid} = asobi_match_sup:start_match(#{
