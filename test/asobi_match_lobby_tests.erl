@@ -47,15 +47,15 @@ started(Start) ->
 
 stop_named(Name) ->
     case whereis(Name) of
-        undefined ->
-            ok;
-        Pid ->
+        Pid when is_pid(Pid) ->
             Ref = monitor(process, Pid),
             exit(Pid, shutdown),
             receive
                 {'DOWN', Ref, process, Pid, _} -> ok
             after 2000 -> ok
-            end
+            end;
+        _ ->
+            ok
     end.
 
 %% Unlinked: see the note in asobi_match_server_tests (asobi#376).
