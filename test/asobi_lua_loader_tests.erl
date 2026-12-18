@@ -121,11 +121,14 @@ killed_callback_reports_size() ->
     %% ...and the same down the kill_and_settle path, which a callback that
     %% overruns its wall-clock or reduction budget takes instead. Which of the
     %% two fires first is a race at this deadline and does not matter here.
+    %% `spin` keeps nothing, so the heap budget is not a third runner in that
+    %% race. `churn` was: it reaches this budget in 35-75 ms, about the
+    %% deadline, and the answer was then heap_exhausted.
     _ = erlang:erase(),
     application:set_env(asobi, max_heap_words, 5_000_000),
     ?assertMatch(
         {error, Reason} when Reason =:= timeout orelse Reason =:= reductions_exhausted,
-        asobi_lua_loader:call(churn, [5_000_000], St, 50)
+        asobi_lua_loader:call(spin, [50_000_000], St, 50)
     ),
     Settled = asobi_lua_loader:state_words(),
     ?assert(is_integer(Settled) andalso Settled > 0).
