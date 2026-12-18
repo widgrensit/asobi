@@ -63,10 +63,10 @@ green. Run the full suite and fix any pre-existing failures before starting
 new work.
 
 CI (Taure/erlang-ci) additionally runs dependency audit, `elp lint` and
-`elp eqwalize`. eqwalize
-is scoped to the modules a pull request touches, test modules included, so an
-old type error in a file you edit fails your pull request: run
-`elp eqwalize <module>` on each one. Mutation testing is not wired in CI.
+`elp eqwalize`. eqwalize is scoped to the modules a pull request touches, test
+modules included, so an old type error in a file you edit fails your pull
+request: run `elp eqwalize <module>` on each one. Mutation testing is not
+wired in CI.
 
 ## Conventions
 
@@ -150,5 +150,3 @@ and read current state before branching. No `Co-Authored-By` trailer and no
 "Generated with Claude" branding on any commit or PR. Every merge to `main`
 tags a release, so keep each PR coherent. CI is `Taure/erlang-ci` (audit, CT,
 dependency submission, summary) pinned to a release tag.
-</content>
-</invoke>
