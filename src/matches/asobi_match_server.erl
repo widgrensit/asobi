@@ -48,6 +48,7 @@ the place to put callback hardening.
 -define(DEFAULT_MIN_PLAYERS, 2).
 -define(DEFAULT_MAX_PLAYERS, 10).
 -define(WAITING_TIMEOUT, 60000).
+-define(MAX_WAITING_TIMEOUT, 3600000).
 -define(STATE_TABLE, asobi_match_state).
 %% #304: mirrors asobi_ws_handler's ?WS_MAX_PAYLOAD_BYTES. game.broadcast's
 %% payload is fanned out to every player in the match, so an unbounded
@@ -179,8 +180,20 @@ whereis(MatchId) ->
 -spec callback_mode() -> gen_statem:callback_mode_result().
 callback_mode() -> [state_functions, state_enter].
 
--spec init(map()) -> {ok, atom(), map()}.
+%% Checked before anything else: the timeout is first used on entering
+%% `waiting`, after the start has been acknowledged, where a bad value would
+%% crash the match on every restart and take the supervisor with it.
+-spec init(map()) -> {ok, atom(), map()} | {stop, {bad_config, waiting_timeout}}.
 init(Config) ->
+    case maps:get(waiting_timeout, Config, ?WAITING_TIMEOUT) of
+        Timeout when is_integer(Timeout), Timeout > 0, Timeout =< ?MAX_WAITING_TIMEOUT ->
+            init(Config, Timeout);
+        _ ->
+            {stop, {bad_config, waiting_timeout}}
+    end.
+
+-spec init(map(), pos_integer()) -> {ok, atom(), map()}.
+init(Config, WaitingTimeout) ->
     MatchId = maps:get(match_id, Config, generate_id()),
     pg:join(?PG_SCOPE, {asobi_match_server, MatchId}, self()),
     %% asobi#482: a flat group as well as the per-id one, so the node-wide match
@@ -223,6 +236,7 @@ init(Config) ->
                 players => #{},
                 input_queue => [],
                 tick_rate => maps:get(tick_rate, Config, ?DEFAULT_TICK_RATE),
+                waiting_timeout => WaitingTimeout,
                 min_players => maps:get(min_players, Config, ?DEFAULT_MIN_PLAYERS),
                 max_players => maps:get(max_players, Config, ?DEFAULT_MAX_PLAYERS),
                 listed => maps:get(listed, Config, false),
@@ -246,8 +260,10 @@ init(Config) ->
 
 -spec waiting(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
-waiting(enter, _OldState, _State) ->
-    {keep_state_and_data, [{state_timeout, ?WAITING_TIMEOUT, waiting_timeout}]};
+%% Read with a default: a state backed up before the key existed has none.
+waiting(enter, _OldState, State) ->
+    Timeout = maps:get(waiting_timeout, State, ?WAITING_TIMEOUT),
+    {keep_state_and_data, [{state_timeout, Timeout, waiting_timeout}]};
 waiting({call, From}, {join, PlayerId, Ctx}, State) ->
     handle_join(From, PlayerId, Ctx, State);
 waiting({call, From}, get_info, State) ->

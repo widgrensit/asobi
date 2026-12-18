@@ -19,7 +19,10 @@ safe_lib_dir() ->
 %% --- Tests ---
 
 api_test_() ->
-    {foreach, fun setup/0, fun cleanup/1, [
+    {setup, fun mock/0, fun unmock/1, {foreach, fun setup/0, cases()}}.
+
+cases() ->
+    [
         {"game.id returns binary", fun game_id/0},
         {"game.broadcast forwards to match server", fun game_broadcast/0},
         {"game.broadcast accepts an underscore/hyphen/digit name",
@@ -144,7 +147,38 @@ api_test_() ->
             fun storage_disabled_withholds_namespace/0},
         {"storage off withholds game.storage in a probe VM too",
             fun storage_disabled_withholds_namespace_probe/0}
-    ]}.
+    ].
+
+%% The mocks live for the whole module. Before each test setup/0 clears their
+%% call history and puts the default stubs back, and nothing else: a stub a
+%% test body sets on a function setup/0 does not stub stays for every later
+%% test. Stub such a function in setup/0 too.
+mocks() ->
+    [
+        {asobi_id, []},
+        {asobi_match_server, []},
+        %% passthrough: the same module owns validate_bot_name/1, which the
+        %% game.bots.add binding calls for real before it casts.
+        {asobi_bot_spawner, [passthrough]},
+        {asobi_presence, [non_strict]},
+        {asobi_economy, []},
+        {asobi_leaderboard_server, []},
+        {asobi_notify, []},
+        {asobi_repo, []},
+        {asobi_chat_channel, []},
+        {asobi_zone, []},
+        {asobi_terrain_store, []}
+    ].
+
+mocked() ->
+    [Module || {Module, _} <- mocks()].
+
+mock() ->
+    _ = [meck:new(Module, [no_link | Options]) || {Module, Options} <- mocks()],
+    ok.
+
+unmock(_) ->
+    meck:unload(mocked()).
 
 setup() ->
     %% Created here rather than in the test body: an ETS table dies with the
@@ -155,19 +189,13 @@ setup() ->
         undefined -> persistent_term:put({?MODULE, border_tab}, asobi_zone_border:new());
         Tab when is_reference(Tab); is_atom(Tab) -> ets:delete_all_objects(Tab)
     end,
-    meck:new(asobi_id, [no_link]),
+    meck:reset(mocked()),
     meck:expect(asobi_id, generate, fun() -> ~"test-uuid-v7" end),
-    meck:new(asobi_match_server, [no_link]),
     meck:expect(asobi_match_server, broadcast_event, fun(_, _, _) -> ok end),
     meck:expect(asobi_match_server, set_joinable, fun(_, _) -> ok end),
-    %% passthrough: the same module owns validate_bot_name/1, which the
-    %% game.bots.add binding calls for real before it casts.
-    meck:new(asobi_bot_spawner, [passthrough, no_link]),
     meck:expect(asobi_bot_spawner, add_bot, fun(_, _) -> ok end),
     meck:expect(asobi_bot_spawner, remove_bot, fun(_, _) -> ok end),
-    meck:new(asobi_presence, [non_strict, no_link]),
     meck:expect(asobi_presence, send, fun(_, _) -> ok end),
-    meck:new(asobi_economy, [no_link]),
     meck:expect(asobi_economy, grant, fun(_, _, _, _) ->
         {ok, #{~"currency" => ~"gold", ~"balance" => 500}}
     end),
@@ -180,7 +208,6 @@ setup() ->
     meck:expect(asobi_economy, purchase, fun(_, _) ->
         {ok, #{~"item" => ~"sword"}}
     end),
-    meck:new(asobi_leaderboard_server, [no_link]),
     meck:expect(asobi_leaderboard_server, submit, fun(_, _, _) -> ok end),
     meck:expect(asobi_leaderboard_server, top, fun(_, _) ->
         [{~"p1", 100, 1}, {~"p2", 80, 2}]
@@ -189,17 +216,13 @@ setup() ->
     meck:expect(asobi_leaderboard_server, around, fun(_, _, _) ->
         [{~"p1", 100, 1}]
     end),
-    meck:new(asobi_notify, [no_link]),
     meck:expect(asobi_notify, send, fun(_, _, _, _) -> {ok, #{}} end),
     meck:expect(asobi_notify, send_many, fun(Ids, _, _, _) -> {ok, Ids, []} end),
-    meck:new(asobi_repo, [no_link]),
     meck:expect(asobi_repo, all, fun(_) -> {ok, []} end),
     meck:expect(asobi_repo, insert, fun(_) -> {ok, #{value => #{}}} end),
     meck:expect(asobi_repo, insert, fun(_, _) -> {ok, #{value => #{}}} end),
     meck:expect(asobi_repo, update, fun(_) -> {ok, #{value => #{}}} end),
-    meck:new(asobi_chat_channel, [no_link]),
     meck:expect(asobi_chat_channel, send_message, fun(_, _, _) -> ok end),
-    meck:new(asobi_zone, [no_link]),
     meck:expect(asobi_zone, spawn_entity, fun(_, _, _) -> ok end),
     meck:expect(asobi_zone, spawn_entity, fun(_, _, _, _) -> ok end),
     meck:expect(asobi_zone, despawn_entity, fun(_, _) -> ok end),
@@ -212,27 +235,11 @@ setup() ->
     end),
     meck:expect(asobi_zone, whereis_zone, fun(_, Coords) -> {ok, spawn_zone_stub(Coords)} end),
     meck:expect(asobi_zone, apply_effect, fun(_, _, _) -> ok end),
-    meck:new(asobi_terrain_store, [no_link]),
     meck:expect(asobi_terrain_store, get_chunk, fun(_, _) ->
         {ok, #{~"tiles" => [1, 2, 3]}}
     end),
     meck:expect(asobi_terrain_store, preload_chunks, fun(_, _) -> ok end),
     ok.
-
-cleanup(_) ->
-    meck:unload([
-        asobi_id,
-        asobi_match_server,
-        asobi_bot_spawner,
-        asobi_presence,
-        asobi_economy,
-        asobi_leaderboard_server,
-        asobi_notify,
-        asobi_repo,
-        asobi_chat_channel,
-        asobi_zone,
-        asobi_terrain_store
-    ]).
 
 %% --- Test cases ---
 
@@ -1078,10 +1085,9 @@ spatial_query_radius_with_opts() ->
     %% filtering — meck_history confirms the 4-arg variant fires.
     %%
     %% Unloaded in an `after`: meck:expect/3 on a module nothing called
-    %% meck:new/2 for mecks it implicitly, and the foreach setup/cleanup here
-    %% does not know about it - so without this the stub outlives this test and
-    %% answers every later one that reaches asobi_spatial (it did, for
-    %% game.spatial.neighbours_radius).
+    %% meck:new/2 for mecks it implicitly, and mocks/0 does not list it - so
+    %% without this the stub outlives this test and answers every later one
+    %% that reaches asobi_spatial (it did, for game.spatial.neighbours_radius).
     meck:expect(asobi_spatial, query_radius, fun(_, _, _, _) ->
         [{~"e1", #{type => ~"npc"}, 4.0}]
     end),

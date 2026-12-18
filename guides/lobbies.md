@@ -64,7 +64,8 @@ quick_play  = true   -- so match.find_or_create can bring the other two in
 listed      = true   -- so match.list can find it too
 ```
 
-It gives up at `?WAITING_TIMEOUT` (60s) if the fourth never arrives.
+It gives up after 60 seconds if the fourth never arrives; see
+[the waiting timeout](#the-waiting-timeout).
 
 Before asobi v0.85.0 the matchmaker overwrote `min_players` with `match_size`,
 so declaring it was silently ignored and a waiting lobby needed an Erlang module
@@ -122,12 +123,15 @@ closed match answers `match.locked`; a full one answers `match.full`. To turn
 away one specific player rather than everybody, return `nil` from
 [`join`](lua-scripting.md#join-player_id-state-or-join-player_id-state-ctx) instead.
 
-### The 60-second timeout
+### The waiting timeout
 
-A match that does not reach `min_players` within 60 seconds stops itself. That
-value is fixed (`?WAITING_TIMEOUT` in `asobi_match_server`) and is not exposed
-per mode. Fine for quick play; too short if you want players assembling at their
-own pace.
+A match that does not reach `min_players` within 60 seconds stops itself. Fine
+for quick play; too short if you want players assembling at their own pace.
+
+The value is not exposed per mode. An Erlang caller of
+`asobi_match_sup:start_match/1` can set it with `waiting_timeout`, in
+milliseconds, from 1 up to one hour. Anything else is refused with
+`{error, {bad_config, waiting_timeout}}` and no match starts.
 
 ## Persistent world as a hub
 
