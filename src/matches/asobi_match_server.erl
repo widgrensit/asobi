@@ -177,9 +177,9 @@ set_joinable(Pid, Joinable) when is_boolean(Joinable) ->
 -doc """
 Whether the player is seated in a match that has not started.
 
-A match in `waiting` joins a process group named after each player it seats,
-and leaves it when that player leaves or the match starts. A match that stops
-drops out of its groups by itself. `m:asobi_matchmaker` reads this so that a
+A match in `waiting` joins a process group named after each player it seats
+with a live session, and leaves it when that player leaves, their session goes
+down or the match starts. A match that stops drops out of its groups by itself. `m:asobi_matchmaker` reads this so that a
 player held by a waiting match cannot queue for another one: nothing else
 limits a player to one match, and each further match would hold a slot for as
 long as its waiting timeout lasts.
@@ -738,14 +738,26 @@ log_dropped_input(MatchId, PlayerId, Reason) ->
     end.
 
 %% The join that starts the match holds no seat: the match is no longer waiting.
-%% Neither does a join by a player already on the roster, which would count the
-%% same seat twice and leave one behind.
-hold_seat(PlayerId, Before, {keep_state, #{players := Players}, _Actions}) when
-    is_map_key(PlayerId, Players), not is_map_key(PlayerId, Before)
-->
-    pg:join(?PG_SCOPE, ?WAITING_SEAT(PlayerId), self());
+%%
+%% A seat is held only while a session is monitored for it, because that
+%% monitor is what lets it go: a seat taken with no live session has no leave
+%% and no `DOWN` coming, and holding it would lock the player out of the queue
+%% until the waiting timeout, with nothing they could do about it. A second
+%% join by a seated player changes the hold only if it changes that.
+hold_seat(PlayerId, Before, {keep_state, #{players := Players}, _Actions}) ->
+    case {monitored(PlayerId, Players), monitored(PlayerId, Before)} of
+        {true, false} -> pg:join(?PG_SCOPE, ?WAITING_SEAT(PlayerId), self());
+        {false, true} -> release_seat(PlayerId);
+        {_, _} -> ok
+    end;
 hold_seat(_PlayerId, _Before, _Result) ->
     ok.
+
+monitored(PlayerId, Players) ->
+    case Players of
+        #{PlayerId := #{monitor_ref := MonRef}} -> is_reference(MonRef);
+        #{} -> false
+    end.
 
 release_seat(PlayerId) ->
     _ = pg:leave(?PG_SCOPE, ?WAITING_SEAT(PlayerId), self()),

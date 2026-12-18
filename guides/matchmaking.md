@@ -134,6 +134,14 @@ A **match** that fails to spawn - the game's Lua `init` crashed, say - is
 re-queued and retried. After three attempts the group is given up on and each
 player receives `match.matchmaker_failed`.
 
+A ticket outlives a disconnect, so a client that reconnects before its group
+forms keeps its place. A player with no live connection at the moment the group
+forms is dropped from it, with no push since there is nobody to push to, and
+the rest of the group stays queued. On reconnect `matchmaker.add` then answers
+with a new ticket and `already_queued: false`. This applies to a ticket taken
+over REST as well: the match is played over the WebSocket, so it has to be open
+by then.
+
 A group that forms while the node is running `match_max` matches is not a
 failure. It keeps its tickets and waits for a slot, and each ticket still
 expires at `max_wait_seconds`.

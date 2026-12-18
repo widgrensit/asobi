@@ -80,6 +80,9 @@ match_server_test_() ->
         {"bad waiting timeout refuses to start", fun waiting_timeout_refused/0},
         {"a waiting match holds a seat for each player", fun waiting_seat/0},
         {"a stopped match holds no seat", fun waiting_seat_released_on_stop/0},
+        {"a seat is released when its session goes down",
+            fun waiting_seat_released_with_the_session/0},
+        {"a seat with no session is not held", fun waiting_seat_needs_a_session/0},
         {"bad tick rate refuses to start", fun tick_rate_refused/0},
         {"get_info works in all states", fun get_info_all_states/0},
         {"state backup and recovery", fun state_backup_recovery/0},
@@ -336,32 +339,76 @@ waiting_timeout_refused() ->
     gen_statem:stop(Pid).
 
 waiting_seat() ->
+    Ids = [~"seat1", ~"seat2", ~"seat3"],
+    Sessions = [{Id, asobi_test_helpers:fake_session(Id)} || Id <- Ids],
     Pid = start_match(#{min_players => 3}),
-    ?assertNot(asobi_match_server:waiting_seat(~"seat1")),
-    ok = asobi_match_server:join(Pid, ~"seat1"),
-    ok = asobi_match_server:join(Pid, ~"seat1"),
-    ok = asobi_match_server:join(Pid, ~"seat2"),
-    ?assert(asobi_match_server:waiting_seat(~"seat1")),
-    ?assert(asobi_match_server:waiting_seat(~"seat2")),
-    asobi_match_server:leave(Pid, ~"seat2"),
-    ?assertMatch({waiting, _}, sys:get_state(Pid)),
-    ?assertNot(asobi_match_server:waiting_seat(~"seat2")),
-    ?assert(asobi_match_server:waiting_seat(~"seat1")),
-    ok = asobi_match_server:join(Pid, ~"seat2"),
-    ok = asobi_match_server:join(Pid, ~"seat3"),
-    ?assertMatch({running, _}, sys:get_state(Pid)),
-    _ = [
-        ?assertNot(asobi_match_server:waiting_seat(PlayerId))
-     || PlayerId <- [~"seat1", ~"seat2", ~"seat3"]
-    ],
-    stop(Pid).
+    try
+        ?assertNot(asobi_match_server:waiting_seat(~"seat1")),
+        ok = asobi_match_server:join(Pid, ~"seat1"),
+        ok = asobi_match_server:join(Pid, ~"seat1"),
+        ok = asobi_match_server:join(Pid, ~"seat2"),
+        ?assert(asobi_match_server:waiting_seat(~"seat1")),
+        ?assert(asobi_match_server:waiting_seat(~"seat2")),
+        asobi_match_server:leave(Pid, ~"seat2"),
+        ?assertMatch({waiting, _}, sys:get_state(Pid)),
+        ?assertNot(asobi_match_server:waiting_seat(~"seat2")),
+        ?assert(asobi_match_server:waiting_seat(~"seat1")),
+        ok = asobi_match_server:join(Pid, ~"seat2"),
+        ok = asobi_match_server:join(Pid, ~"seat3"),
+        ?assertMatch({running, _}, sys:get_state(Pid)),
+        _ = [?assertNot(asobi_match_server:waiting_seat(Id)) || Id <- Ids],
+        ok
+    after
+        stop(Pid),
+        _ = [asobi_test_helpers:release_session(Id, Session) || {Id, Session} <- Sessions]
+    end.
 
 waiting_seat_released_on_stop() ->
+    asobi_test_helpers:with_session(~"seat4", fun() ->
+        Pid = start_match(#{min_players => 3}),
+        ok = asobi_match_server:join(Pid, ~"seat4"),
+        ?assert(asobi_match_server:waiting_seat(~"seat4")),
+        stop(Pid),
+        ?assertNot(asobi_match_server:waiting_seat(~"seat4"))
+    end).
+
+%% The session going down is what frees the seat of a player who never sends a
+%% leave. Two players, so the match outlives the one that goes.
+waiting_seat_released_with_the_session() ->
+    Stays = asobi_test_helpers:fake_session(~"seat5"),
+    Goes = asobi_test_helpers:fake_session(~"seat6"),
     Pid = start_match(#{min_players => 3}),
-    ok = asobi_match_server:join(Pid, ~"seat4"),
-    ?assert(asobi_match_server:waiting_seat(~"seat4")),
-    stop(Pid),
-    ?assertNot(asobi_match_server:waiting_seat(~"seat4")).
+    try
+        ok = asobi_match_server:join(Pid, ~"seat5"),
+        ok = asobi_match_server:join(Pid, ~"seat6"),
+        ?assert(asobi_match_server:waiting_seat(~"seat6")),
+        asobi_test_helpers:release_session(~"seat6", Goes),
+        ?assertMatch(
+            {waiting, #{players := Players}} when map_size(Players) =:= 1, sys:get_state(Pid)
+        ),
+        ?assertNot(asobi_match_server:waiting_seat(~"seat6")),
+        ?assert(asobi_match_server:waiting_seat(~"seat5"))
+    after
+        stop(Pid),
+        asobi_test_helpers:release_session(~"seat5", Stays)
+    end.
+
+%% A seat with no session has nothing that could release it, so it is not
+%% held: the player would be refused by the matchmaker with no way out. It is
+%% held from the moment a join brings a session, which is how a bot arrives.
+waiting_seat_needs_a_session() ->
+    ok = asobi_test_helpers:assert_no_session(~"seat7"),
+    Pid = start_match(#{min_players => 3}),
+    try
+        ok = asobi_match_server:join(Pid, ~"seat7"),
+        ?assertNot(asobi_match_server:waiting_seat(~"seat7")),
+        asobi_test_helpers:with_session(~"seat7", fun() ->
+            ok = asobi_match_server:join(Pid, ~"seat7"),
+            ?assert(asobi_match_server:waiting_seat(~"seat7"))
+        end)
+    after
+        stop(Pid)
+    end.
 
 tick_rate_refused() ->
     process_flag(trap_exit, true),

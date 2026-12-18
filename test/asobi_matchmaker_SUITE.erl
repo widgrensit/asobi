@@ -27,6 +27,8 @@
     queue_snapshot_never_waits_on_the_matchmaker/1,
     seated_players_do_not_pile_up_matches/1,
     held_ticket_is_dropped_at_spawn/1,
+    offline_ticket_is_dropped_at_spawn/1,
+    deferred_presence_is_seated/1,
     matchmaker_waits_at_match_max/1
 ]).
 
@@ -55,6 +57,8 @@ all() ->
         waiting_timeout_reaches_a_matchmade_match,
         seated_players_do_not_pile_up_matches,
         held_ticket_is_dropped_at_spawn,
+        offline_ticket_is_dropped_at_spawn,
+        deferred_presence_is_seated,
         matchmaker_waits_at_match_max
     ].
 
@@ -358,6 +362,7 @@ min_players_above_match_size_spawns_a_waiting_match(Config) ->
             listed => true
         }
     }),
+    Sessions = online([~"wp1", ~"wp2"]),
     try
         {ok, _, _} = asobi_matchmaker:add(~"wp1", #{mode => ~"waitmode"}),
         {ok, _, _} = asobi_matchmaker:add(~"wp2", #{mode => ~"waitmode"}),
@@ -373,6 +378,7 @@ min_players_above_match_size_spawns_a_waiting_match(Config) ->
         ok = asobi_match_server:join(Pid, ~"wp4"),
         ?assertMatch(#{status := running, player_count := 4}, asobi_match_server:get_info(Pid))
     after
+        offline(Sessions),
         case Prev of
             {ok, P} -> application:set_env(asobi, game_modes, P);
             undefined -> application:unset_env(asobi, game_modes)
@@ -395,6 +401,7 @@ waiting_timeout_reaches_a_matchmade_match(Config) ->
             listed => true
         }
     }),
+    Sessions = online([~"sw1", ~"sw2"]),
     try
         {ok, _, _} = asobi_matchmaker:add(~"sw1", #{mode => ~"shortwait"}),
         {ok, _, _} = asobi_matchmaker:add(~"sw2", #{mode => ~"shortwait"}),
@@ -407,6 +414,7 @@ waiting_timeout_reaches_a_matchmade_match(Config) ->
             ct:fail("the match did not give up at the mode's waiting_timeout")
         end
     after
+        offline(Sessions),
         case Prev of
             {ok, P} -> application:set_env(asobi, game_modes, P);
             undefined -> application:unset_env(asobi, game_modes)
@@ -418,6 +426,7 @@ waiting_timeout_reaches_a_matchmade_match(Config) ->
 %% Every round used to spawn one more waiting match: four after three rounds.
 seated_players_do_not_pile_up_matches(Config) ->
     Prev = backfill_mode(~"pile"),
+    Sessions = online([~"pile1", ~"pile2"]),
     try
         {ok, _, _} = asobi_matchmaker:add(~"pile1", #{mode => ~"pile"}),
         {ok, _, _} = asobi_matchmaker:add(~"pile2", #{mode => ~"pile"}),
@@ -434,9 +443,9 @@ seated_players_do_not_pile_up_matches(Config) ->
         asobi_match_server:leave(Pid, ~"pile1"),
         _ = asobi_match_server:get_info(Pid),
         {ok, TicketId, _} = asobi_matchmaker:add(~"pile1", #{mode => ~"pile"}),
-        ok = asobi_matchmaker:remove(~"pile1", TicketId),
-        asobi_match_server:cancel(Pid)
+        ok = asobi_matchmaker:remove(~"pile1", TicketId)
     after
+        offline(Sessions),
         restore_modes(Prev)
     end,
     Config.
@@ -447,24 +456,63 @@ seated_players_do_not_pile_up_matches(Config) ->
 held_ticket_is_dropped_at_spawn(Config) ->
     Prev = backfill_mode(~"held"),
     Waiting = waiting_match(),
-    ok = pg:join(nova_scope, {player, ~"held1"}, self()),
+    Held = asobi_test_helpers:fake_session(~"held1", self()),
+    Sessions = online([~"held2"]),
     try
-        {ok, Held, _} = asobi_matchmaker:add(~"held1", #{mode => ~"held"}),
+        {ok, HeldTicket, _} = asobi_matchmaker:add(~"held1", #{mode => ~"held"}),
         ok = asobi_match_server:join(Waiting, ~"held1"),
-        {ok, Free, _} = asobi_matchmaker:add(~"held2", #{mode => ~"held"}),
+        {ok, FreeTicket, _} = asobi_matchmaker:add(~"held2", #{mode => ~"held"}),
         receive
-            {asobi_message, {match_event, matchmaker_failed, #{reason := Reason}}} ->
+            {~"held1", {asobi_message, {match_event, matchmaker_failed, #{reason := Reason}}}} ->
                 ?assertEqual(~"already_in_match", Reason)
         after 5000 ->
             ct:fail("the held player was never told their ticket was dropped")
         end,
-        ?assertEqual({error, not_found}, asobi_matchmaker:get_ticket(Held)),
-        ?assertMatch({ok, #{status := pending}}, asobi_matchmaker:get_ticket(Free)),
+        ?assertEqual({error, not_found}, asobi_matchmaker:get_ticket(HeldTicket)),
+        ?assertMatch({ok, #{status := pending}}, asobi_matchmaker:get_ticket(FreeTicket)),
         ?assertEqual([], asobi_match_lobby:list_matches(#{mode => ~"held"})),
-        ok = asobi_matchmaker:remove(~"held2", Free)
+        ok = asobi_matchmaker:remove(~"held2", FreeTicket)
     after
-        ok = pg:leave(nova_scope, {player, ~"held1"}, self()),
         asobi_match_server:cancel(Waiting),
+        asobi_test_helpers:release_session(~"held1", Held),
+        offline(Sessions),
+        restore_modes(Prev)
+    end,
+    Config.
+
+%% A player with no live session when the group forms would be seated with
+%% nothing monitoring them. That seat ends only with the match, and a client
+%% that queues without ever connecting got one more waiting match per ticket.
+offline_ticket_is_dropped_at_spawn(Config) ->
+    Prev = backfill_mode(~"away"),
+    Sessions = online([~"away2"]),
+    try
+        {ok, Gone, _} = asobi_matchmaker:add(~"away1", #{mode => ~"away"}),
+        {ok, Here, _} = asobi_matchmaker:add(~"away2", #{mode => ~"away"}),
+        timer:sleep(2500),
+        ?assertEqual({error, not_found}, asobi_matchmaker:get_ticket(Gone)),
+        ?assertMatch({ok, #{status := pending}}, asobi_matchmaker:get_ticket(Here)),
+        ?assertEqual([], asobi_match_lobby:list_matches(#{mode => ~"away"})),
+        ok = asobi_matchmaker:remove(~"away2", Here)
+    after
+        offline(Sessions),
+        restore_modes(Prev)
+    end,
+    Config.
+
+%% A queued bot has no process until its match exists, so the spawner marks its
+%% ticket. An unmarked one would be dropped as a player who went away.
+deferred_presence_is_seated(Config) ->
+    Prev = backfill_mode(~"deferred"),
+    Sessions = online([~"deferred1"]),
+    try
+        {ok, _, _} = asobi_matchmaker:add(~"deferred1", #{mode => ~"deferred"}),
+        {ok, _, _} = asobi_matchmaker:add(~"bot_deferred", #{
+            mode => ~"deferred", presence => deferred
+        }),
+        ?assertMatch(#{player_count := 2}, wait_for_seated(~"deferred", 2, 40))
+    after
+        offline(Sessions),
         restore_modes(Prev)
     end,
     Config.
@@ -477,8 +525,8 @@ matchmaker_waits_at_match_max(Config) ->
     application:set_env(asobi, game_modes, #{
         ~"capped" => #{module => asobi_test_game, match_size => 2, listed => true}
     }),
-    Live = asobi_match_lobby:live_match_count(),
-    application:set_env(asobi, match_max, Live),
+    Sessions = online([~"cap1", ~"cap2"]),
+    application:set_env(asobi, match_max, asobi_match_lobby:live_match_count()),
     try
         {ok, T1, _} = asobi_matchmaker:add(~"cap1", #{mode => ~"capped"}),
         {ok, T2, _} = asobi_matchmaker:add(~"cap2", #{mode => ~"capped"}),
@@ -487,17 +535,43 @@ matchmaker_waits_at_match_max(Config) ->
         ?assertMatch({ok, #{status := pending, attempts := 0}}, asobi_matchmaker:get_ticket(T1)),
         ?assertMatch({ok, #{status := pending, attempts := 0}}, asobi_matchmaker:get_ticket(T2)),
         application:set_env(asobi, match_max, asobi_match_lobby:live_match_count() + 1),
-        #{match_id := MatchId} = wait_for_listed_match(~"capped", 40),
-        {ok, Pid} = asobi_match_server:whereis(MatchId),
-        asobi_match_server:cancel(Pid)
+        _ = wait_for_listed_match(~"capped", 40)
     after
         case PrevMax of
             {ok, Max} -> application:set_env(asobi, match_max, Max);
             undefined -> application:unset_env(asobi, match_max)
         end,
+        offline(Sessions),
         restore_modes(Prev)
     end,
     Config.
+
+%% Releasing a session takes its player out of the match it is in, and a match
+%% nobody is left in stops. That is what cleans these cases up.
+-spec online([binary()]) -> [{binary(), pid()}].
+online(PlayerIds) ->
+    [{PlayerId, asobi_test_helpers:fake_session(PlayerId)} || PlayerId <- PlayerIds].
+
+-spec offline([{binary(), pid()}]) -> ok.
+offline(Sessions) ->
+    _ = [asobi_test_helpers:release_session(PlayerId, Pid) || {PlayerId, Pid} <- Sessions],
+    ok.
+
+wait_for_seated(Mode, _Count, 0) ->
+    ct:fail({never_seated, Mode});
+wait_for_seated(Mode, Count, N) ->
+    case
+        [
+            M
+         || #{player_count := C} = M <- asobi_match_lobby:list_matches(#{mode => Mode}), C =:= Count
+        ]
+    of
+        [M | _] ->
+            M;
+        [] ->
+            timer:sleep(100),
+            wait_for_seated(Mode, Count, N - 1)
+    end.
 
 waiting_match() ->
     Started = asobi_match_sup:start_match(#{

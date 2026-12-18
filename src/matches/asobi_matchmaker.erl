@@ -309,6 +309,7 @@ handle_call({add, PlayerId, Params}, _From, #{tickets := Tickets} = State) when
                         player_id => PlayerId,
                         mode => Mode,
                         properties => maps:get(properties, Params, #{}),
+                        presence => presence(Params),
                         submitted_at => erlang:system_time(millisecond),
                         status => pending,
                         attempts => 0
@@ -518,40 +519,86 @@ spawn_matches(Groups) ->
 spawn_matches([], Failed) ->
     Failed;
 spawn_matches([Group | Rest], Failed) ->
-    PlayerIds = [maps:get(player_id, T) || T <- Group],
     [First | _] = Group,
     Mode = maps:get(mode, First),
     ModeConfig = asobi_game_modes:mode_config(Mode),
-    case maps:get(type, ModeConfig, match) of
-        world ->
-            spawn_world(Mode, ModeConfig, PlayerIds, Group, Rest, Failed);
-        match ->
-            case {held(Group), asobi_match_lobby:has_capacity()} of
-                {{[], _}, true} ->
-                    spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed);
-                {{[], _}, false} ->
-                    ok = warn_at_capacity(Mode),
-                    spawn_matches(Rest, [Group | Failed]);
-                {{Held, Free}, _} ->
-                    notify_matchmaker_failed(
-                        [maps:get(player_id, T) || T <- Held], ~"already_in_match"
-                    ),
-                    spawn_matches(Rest, [Free | Failed])
-            end
+    Type = maps:get(type, ModeConfig, match),
+    case seatable(Type, Mode, Group) of
+        Seatable when Seatable =:= Group ->
+            spawn_group(Type, Mode, ModeConfig, Group, Rest, Failed);
+        Seatable ->
+            spawn_matches(Rest, [Seatable | Failed])
     end.
 
-%% A ticket taken a moment before its player was seated in a waiting match:
-%% `add` could not have seen the seat yet. The rest of the group goes back in
-%% the queue.
--spec held([map()]) -> {[map()], [map()]}.
-held(Group) ->
-    lists:partition(
-        fun(#{player_id := PlayerId}) -> asobi_match_server:waiting_seat(PlayerId) end,
-        Group
-    ).
+spawn_group(world, Mode, ModeConfig, Group, Rest, Failed) ->
+    spawn_world(Mode, ModeConfig, player_ids(Group), Group, Rest, Failed);
+spawn_group(match, Mode, ModeConfig, Group, Rest, Failed) ->
+    %% At the cap the group waits for a slot with its tickets as they were.
+    %% They still expire at `max_wait`, so the wait is bounded.
+    case asobi_match_lobby:has_capacity() of
+        true ->
+            spawn_match(Mode, ModeConfig, player_ids(Group), Group, Rest, Failed);
+        false ->
+            ok = warn_at_capacity(Mode),
+            spawn_matches(Rest, [Group | Failed])
+    end.
 
-%% At the cap the group waits for a slot with its tickets as they were. They
-%% still expire at `max_wait`, so the wait is bounded.
+player_ids(Group) ->
+    [maps:get(player_id, T) || T <- Group].
+
+%% The tickets of a formed group that can take a seat now. One that cannot is
+%% dropped here, before anything is spawned, and the rest of the group goes
+%% back in the queue.
+-spec seatable(term(), binary(), [map()]) -> [map()].
+seatable(_Type, _Mode, []) ->
+    [];
+seatable(Type, Mode, [Ticket | Rest]) ->
+    case unseatable(Type, Ticket) of
+        false ->
+            [Ticket | seatable(Type, Mode, Rest)];
+        Reason ->
+            ok = drop(Mode, Ticket, Reason),
+            seatable(Type, Mode, Rest)
+    end.
+
+%% `already_in_match`: `add` refuses a held player, but cannot see a seat taken
+%% after it handed out the ticket.
+%%
+%% `no_live_session`: a match would seat this player with nothing monitoring
+%% them, so the seat could only end with the match. A world screens the same
+%% thing where it seats, in `join_if_present/3`.
+-spec unseatable(term(), map()) -> false | already_in_match | no_live_session.
+unseatable(Type, #{player_id := PlayerId} = Ticket) when is_binary(PlayerId) ->
+    case asobi_match_server:waiting_seat(PlayerId) of
+        true -> already_in_match;
+        false when Type =:= match -> absent(Ticket);
+        false -> false
+    end.
+
+-spec absent(map()) -> false | no_live_session.
+absent(#{presence := deferred}) ->
+    false;
+absent(#{player_id := PlayerId}) when is_binary(PlayerId) ->
+    case asobi_presence:get_status(PlayerId) of
+        online -> false;
+        offline -> no_live_session
+    end.
+
+-spec drop(binary(), map(), already_in_match | no_live_session) -> ok.
+drop(Mode, #{player_id := PlayerId}, already_in_match) when is_binary(PlayerId) ->
+    asobi_telemetry:matchmaker_dropped(Mode, already_in_match),
+    notify_matchmaker_failed([PlayerId], ~"already_in_match");
+drop(Mode, _Ticket, no_live_session) ->
+    asobi_telemetry:matchmaker_dropped(Mode, no_live_session).
+
+%% `deferred` is for a participant whose process is started once its match
+%% exists, which is how `m:asobi_bot_spawner` fills a queue. Only a caller
+%% inside the node can ask for it: the WebSocket and REST routes build their
+%% own params and never pass the key.
+-spec presence(map()) -> required | deferred.
+presence(#{presence := deferred}) -> deferred;
+presence(_Params) -> required.
+
 -spec warn_at_capacity(binary()) -> ok.
 warn_at_capacity(Mode) ->
     case asobi_script_log_limiter:allow({?MODULE, match_capacity_reached}) of
@@ -723,9 +770,7 @@ seat_group([PlayerId | Rest], WorldPid, Mode, WorldId, Group, Seated) when is_bi
         PlayerId,
         {match_event, matched, #{match_id => WorldId, mode => Mode, player_ids => Group}}
     ),
-    seat_group(Rest, WorldPid, Mode, WorldId, Group, seated(JoinResult, Seated));
-seat_group([_ | Rest], WorldPid, Mode, WorldId, Group, Seated) ->
-    seat_group(Rest, WorldPid, Mode, WorldId, Group, Seated).
+    seat_group(Rest, WorldPid, Mode, WorldId, Group, seated(JoinResult, Seated)).
 
 -spec seated(term(), non_neg_integer()) -> non_neg_integer().
 seated(ok, Seated) -> Seated + 1;

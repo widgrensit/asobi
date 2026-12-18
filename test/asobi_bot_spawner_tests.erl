@@ -429,7 +429,13 @@ fill_skips_held_bots() ->
         end
     end),
     ?assertEqual(ok, asobi_bot_spawner:fill_mode(~"arena", 1)),
-    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')),
+    %% A queued bot has no process yet, so its ticket has to say so or the
+    %% matchmaker drops it as a player who went away.
+    ?assertEqual(
+        3,
+        meck:num_calls(asobi_matchmaker, add, ['_', #{mode => ~"arena", presence => deferred}])
+    ).
 
 fill_stops_on_queue_full_immediately() ->
     application:set_env(asobi, game_modes, #{
