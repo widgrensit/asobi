@@ -78,6 +78,8 @@ match_server_test_() ->
         {"waiting timeout stops match", fun waiting_timeout/0},
         {"waiting timeout defaults to a minute", fun waiting_timeout_default/0},
         {"bad waiting timeout refuses to start", fun waiting_timeout_refused/0},
+        {"a waiting match holds a seat for each player", fun waiting_seat/0},
+        {"a stopped match holds no seat", fun waiting_seat_released_on_stop/0},
         {"bad tick rate refuses to start", fun tick_rate_refused/0},
         {"get_info works in all states", fun get_info_all_states/0},
         {"state backup and recovery", fun state_backup_recovery/0},
@@ -332,6 +334,34 @@ waiting_timeout_refused() ->
     ],
     {ok, Pid} = asobi_match_server:start_link(Base#{waiting_timeout => 3600000}),
     gen_statem:stop(Pid).
+
+waiting_seat() ->
+    Pid = start_match(#{min_players => 3}),
+    ?assertNot(asobi_match_server:waiting_seat(~"seat1")),
+    ok = asobi_match_server:join(Pid, ~"seat1"),
+    ok = asobi_match_server:join(Pid, ~"seat1"),
+    ok = asobi_match_server:join(Pid, ~"seat2"),
+    ?assert(asobi_match_server:waiting_seat(~"seat1")),
+    ?assert(asobi_match_server:waiting_seat(~"seat2")),
+    asobi_match_server:leave(Pid, ~"seat2"),
+    ?assertMatch({waiting, _}, sys:get_state(Pid)),
+    ?assertNot(asobi_match_server:waiting_seat(~"seat2")),
+    ?assert(asobi_match_server:waiting_seat(~"seat1")),
+    ok = asobi_match_server:join(Pid, ~"seat2"),
+    ok = asobi_match_server:join(Pid, ~"seat3"),
+    ?assertMatch({running, _}, sys:get_state(Pid)),
+    _ = [
+        ?assertNot(asobi_match_server:waiting_seat(PlayerId))
+     || PlayerId <- [~"seat1", ~"seat2", ~"seat3"]
+    ],
+    stop(Pid).
+
+waiting_seat_released_on_stop() ->
+    Pid = start_match(#{min_players => 3}),
+    ok = asobi_match_server:join(Pid, ~"seat4"),
+    ?assert(asobi_match_server:waiting_seat(~"seat4")),
+    stop(Pid),
+    ?assertNot(asobi_match_server:waiting_seat(~"seat4")).
 
 tick_rate_refused() ->
     process_flag(trap_exit, true),

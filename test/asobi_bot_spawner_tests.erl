@@ -30,6 +30,8 @@ fill_mode_test_() ->
             fun fill_stops_on_queue_full/0},
         {"fill_mode returns cleanly (no crash) when the very first add hits queue_full",
             fun fill_stops_on_queue_full_immediately/0},
+        {"a bot a waiting match holds is skipped, not counted as added",
+            fun fill_skips_held_bots/0},
         {"fill walks past bot ids that are still queued from the last cycle",
             fun fill_skips_already_queued_bots/0},
         {"fill gives up rather than spinning when every id comes back already queued",
@@ -401,6 +403,28 @@ fill_stops_on_queue_full() ->
         counters:add(Counter, 1, 1),
         case counters:get(Counter, 1) of
             N when N >= 3 -> {error, queue_full};
+            _ -> ok
+        end
+    end),
+    ?assertEqual(ok, asobi_bot_spawner:fill_mode(~"arena", 1)),
+    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')).
+
+fill_skips_held_bots() ->
+    %% 1 human against min_players=3 needs 2 bots and may probe 3 ids. The
+    %% first id is held by a waiting match. Counted as added, the fill would
+    %% stop after two adds, one bot short.
+    application:set_env(asobi, game_modes, #{
+        ~"arena" => #{
+            match_size => 3,
+            max_players => 3,
+            bots => #{enabled => true, min_players => 3}
+        }
+    }),
+    Counter = counters:new(1, []),
+    meck:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
+        counters:add(Counter, 1, 1),
+        case counters:get(Counter, 1) of
+            1 -> {error, already_in_match};
             _ -> ok
         end
     end),

@@ -107,6 +107,11 @@ double-tapped "find match" cannot match you with yourself. An unregistered mode
 is rejected with `matchmaker.unknown_mode`, and a full queue with
 `matchmaker.queue_full`.
 
+A player seated in a match that has not started cannot queue: the request is
+refused with `matchmaker.already_in_match`. Leave that match first, or wait for
+it to start or give up. Without this, each ticket would seat the player in one
+more match that waits out its own [waiting timeout](lobbies.md#the-waiting-timeout).
+
 ## Checking a ticket
 
 ```bash
@@ -129,17 +134,21 @@ A **match** that fails to spawn - the game's Lua `init` crashed, say - is
 re-queued and retried. After three attempts the group is given up on and each
 player receives `match.matchmaker_failed`.
 
+A group that forms while the node is running `match_max` matches is not a
+failure. It keeps its tickets and waits for a slot, and each ticket still
+expires at `max_wait_seconds`.
+
 A **world** spawn is detached from the matchmaker tick so a slow world cannot
 stall the queue, which leaves no handle to re-queue the group. Worlds therefore
 fail fast: the first error or crash notifies the players once, with no retry.
 
-Both paths use one of two coarse reasons, and neither ever carries the raw
-crash:
+The reasons are coarse, and none ever carries the raw crash:
 
 | `reason` | Meaning |
 |---|---|
 | `match_start_failed` | The match or world could not be started, or the join fan-out crashed |
 | `no_game_module` | The mode resolves to no game module - unconfigured, or a Lua mode in a release with no scripting runtime |
+| `already_in_match` | The player was seated in a match that has not started between queueing and the group forming. Only that player is dropped; the rest of the group stays queued |
 
 ```json
 {"type": "match.matchmaker_failed", "payload": {"reason": "match_start_failed"}}

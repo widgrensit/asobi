@@ -7,6 +7,8 @@ spawns a match, and pushes `match.matched` to each player. A single
 """.
 -behaviour(gen_server).
 
+-include_lib("kernel/include/logger.hrl").
+
 -export([start_link/0, add/2, remove/2, get_ticket/1, get_ticket/2, get_queue_stats/0]).
 -export([known_mode/1, snapshot/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
@@ -44,11 +46,12 @@ spawns a match, and pushes `match.matched` to each player. A single
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
--spec add(binary(), map()) -> {ok, binary(), map()} | {error, queue_full}.
+-spec add(binary(), map()) -> {ok, binary(), map()} | {error, queue_full | already_in_match}.
 add(PlayerId, Params) ->
     case gen_server:call(?MODULE, {add, PlayerId, Params}) of
         {ok, TicketId, Meta} when is_binary(TicketId), is_map(Meta) -> {ok, TicketId, Meta};
-        {error, queue_full} -> {error, queue_full}
+        {error, queue_full} -> {error, queue_full};
+        {error, already_in_match} -> {error, already_in_match}
     end.
 
 %% A mode must actually resolve to a game module - including the "default" a
@@ -290,23 +293,31 @@ handle_call({add, PlayerId, Params}, _From, #{tickets := Tickets} = State) when
         {ok, ExistingId} ->
             asobi_telemetry:matchmaker_deduped(PlayerId, Mode),
             {reply, {ok, ExistingId, queue_meta(Mode, true)}, State};
-        error when map_size(Tickets) >= MaxQueue ->
-            {reply, {error, queue_full}, State};
         error ->
-            TicketId = generate_id(),
-            Ticket = #{
-                id => TicketId,
-                player_id => PlayerId,
-                mode => Mode,
-                properties => maps:get(properties, Params, #{}),
-                submitted_at => erlang:system_time(millisecond),
-                status => pending,
-                attempts => 0
-            },
-            asobi_telemetry:matchmaker_queued(PlayerId, Mode),
-            {reply, {ok, TicketId, queue_meta(Mode, false)}, State#{
-                tickets => Tickets#{TicketId => Ticket}
-            }}
+            %% A player a waiting match already holds gets no ticket. Each one
+            %% would seat them in a further match that waits out its own
+            %% timeout, and nothing else limits a player to one match.
+            case {asobi_match_server:waiting_seat(PlayerId), map_size(Tickets) >= MaxQueue} of
+                {true, _} ->
+                    {reply, {error, already_in_match}, State};
+                {false, true} ->
+                    {reply, {error, queue_full}, State};
+                {false, false} ->
+                    TicketId = generate_id(),
+                    Ticket = #{
+                        id => TicketId,
+                        player_id => PlayerId,
+                        mode => Mode,
+                        properties => maps:get(properties, Params, #{}),
+                        submitted_at => erlang:system_time(millisecond),
+                        status => pending,
+                        attempts => 0
+                    },
+                    asobi_telemetry:matchmaker_queued(PlayerId, Mode),
+                    {reply, {ok, TicketId, queue_meta(Mode, false)}, State#{
+                        tickets => Tickets#{TicketId => Ticket}
+                    }}
+            end
     end;
 handle_call({get_ticket, PlayerId, TicketId}, _From, #{tickets := Tickets} = State) when
     is_binary(PlayerId), is_binary(TicketId)
@@ -515,7 +526,44 @@ spawn_matches([Group | Rest], Failed) ->
         world ->
             spawn_world(Mode, ModeConfig, PlayerIds, Group, Rest, Failed);
         match ->
-            spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed)
+            case {held(Group), asobi_match_lobby:has_capacity()} of
+                {{[], _}, true} ->
+                    spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed);
+                {{[], _}, false} ->
+                    ok = warn_at_capacity(Mode),
+                    spawn_matches(Rest, [Group | Failed]);
+                {{Held, Free}, _} ->
+                    notify_matchmaker_failed(
+                        [maps:get(player_id, T) || T <- Held], ~"already_in_match"
+                    ),
+                    spawn_matches(Rest, [Free | Failed])
+            end
+    end.
+
+%% A ticket taken a moment before its player was seated in a waiting match:
+%% `add` could not have seen the seat yet. The rest of the group goes back in
+%% the queue.
+-spec held([map()]) -> {[map()], [map()]}.
+held(Group) ->
+    lists:partition(
+        fun(#{player_id := PlayerId}) -> asobi_match_server:waiting_seat(PlayerId) end,
+        Group
+    ).
+
+%% At the cap the group waits for a slot with its tickets as they were. They
+%% still expire at `max_wait`, so the wait is bounded.
+-spec warn_at_capacity(binary()) -> ok.
+warn_at_capacity(Mode) ->
+    case asobi_script_log_limiter:allow({?MODULE, match_capacity_reached}) of
+        {true, Suppressed} ->
+            ?LOG_WARNING(#{
+                event => matchmaker_match_capacity_reached,
+                mode => Mode,
+                suppressed_since_last => Suppressed
+            }),
+            ok;
+        false ->
+            ok
     end.
 
 spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed) ->

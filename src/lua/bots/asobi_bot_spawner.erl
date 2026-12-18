@@ -420,6 +420,8 @@ fill_until_loop(Mode, Index, Added, Limit, Needed, Names) ->
             });
         {ok, _TicketId, #{already_queued := true}} ->
             fill_until_loop(Mode, Index + 1, Added, Limit, Needed, Names);
+        {error, already_in_match} ->
+            fill_until_loop(Mode, Index + 1, Added, Limit, Needed, Names);
         _ ->
             fill_until_loop(Mode, Index + 1, Added + 1, Limit, Needed, Names)
     end.

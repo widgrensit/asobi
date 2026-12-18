@@ -24,7 +24,10 @@
     expiry_emits_removed_telemetry/1,
     spawn_retry_bounded_then_gives_up/1,
     queue_snapshot_reports_waiting_by_mode/1,
-    queue_snapshot_never_waits_on_the_matchmaker/1
+    queue_snapshot_never_waits_on_the_matchmaker/1,
+    seated_players_do_not_pile_up_matches/1,
+    held_ticket_is_dropped_at_spawn/1,
+    matchmaker_waits_at_match_max/1
 ]).
 
 all() ->
@@ -49,7 +52,10 @@ all() ->
         queue_snapshot_reports_waiting_by_mode,
         queue_snapshot_never_waits_on_the_matchmaker,
         min_players_above_match_size_spawns_a_waiting_match,
-        waiting_timeout_reaches_a_matchmade_match
+        waiting_timeout_reaches_a_matchmade_match,
+        seated_players_do_not_pile_up_matches,
+        held_ticket_is_dropped_at_spawn,
+        matchmaker_waits_at_match_max
     ].
 
 init_per_suite(Config) ->
@@ -407,6 +413,115 @@ waiting_timeout_reaches_a_matchmade_match(Config) ->
         end
     end,
     Config.
+
+%% A group the matchmaker seated in a match that is still waiting queues again.
+%% Every round used to spawn one more waiting match: four after three rounds.
+seated_players_do_not_pile_up_matches(Config) ->
+    Prev = backfill_mode(~"pile"),
+    try
+        {ok, _, _} = asobi_matchmaker:add(~"pile1", #{mode => ~"pile"}),
+        {ok, _, _} = asobi_matchmaker:add(~"pile2", #{mode => ~"pile"}),
+        #{match_id := MatchId} = wait_for_listed_match(~"pile", 40),
+        ?assertEqual({error, already_in_match}, asobi_matchmaker:add(~"pile1", #{mode => ~"pile"})),
+        ?assertEqual({error, already_in_match}, asobi_matchmaker:add(~"pile2", #{mode => ~"pile"})),
+        ?assertMatch(
+            #{error := #{code := ~"matchmaker.already_in_match"}},
+            asobi_error:from_ws_reason(already_in_match)
+        ),
+        timer:sleep(1200),
+        ?assertEqual(1, length(asobi_match_lobby:list_matches(#{mode => ~"pile"}))),
+        {ok, Pid} = asobi_match_server:whereis(MatchId),
+        asobi_match_server:leave(Pid, ~"pile1"),
+        _ = asobi_match_server:get_info(Pid),
+        {ok, TicketId, _} = asobi_matchmaker:add(~"pile1", #{mode => ~"pile"}),
+        ok = asobi_matchmaker:remove(~"pile1", TicketId),
+        asobi_match_server:cancel(Pid)
+    after
+        restore_modes(Prev)
+    end,
+    Config.
+
+%% `add` cannot see a seat taken after it handed out the ticket, so the check
+%% is made again when the group forms. Without it a client that queues in the
+%% moment between a match spawning and its join landing still piles matches up.
+held_ticket_is_dropped_at_spawn(Config) ->
+    Prev = backfill_mode(~"held"),
+    Waiting = waiting_match(),
+    ok = pg:join(nova_scope, {player, ~"held1"}, self()),
+    try
+        {ok, Held, _} = asobi_matchmaker:add(~"held1", #{mode => ~"held"}),
+        ok = asobi_match_server:join(Waiting, ~"held1"),
+        {ok, Free, _} = asobi_matchmaker:add(~"held2", #{mode => ~"held"}),
+        receive
+            {asobi_message, {match_event, matchmaker_failed, #{reason := Reason}}} ->
+                ?assertEqual(~"already_in_match", Reason)
+        after 5000 ->
+            ct:fail("the held player was never told their ticket was dropped")
+        end,
+        ?assertEqual({error, not_found}, asobi_matchmaker:get_ticket(Held)),
+        ?assertMatch({ok, #{status := pending}}, asobi_matchmaker:get_ticket(Free)),
+        ?assertEqual([], asobi_match_lobby:list_matches(#{mode => ~"held"})),
+        ok = asobi_matchmaker:remove(~"held2", Free)
+    after
+        ok = pg:leave(nova_scope, {player, ~"held1"}, self()),
+        asobi_match_server:cancel(Waiting),
+        restore_modes(Prev)
+    end,
+    Config.
+
+%% `match_max` used to bound `match.find_or_create` only: the matchmaker spawned
+%% past it. At the cap a formed group now keeps its tickets and waits for a slot.
+matchmaker_waits_at_match_max(Config) ->
+    Prev = application:get_env(asobi, game_modes),
+    PrevMax = application:get_env(asobi, match_max),
+    application:set_env(asobi, game_modes, #{
+        ~"capped" => #{module => asobi_test_game, match_size => 2, listed => true}
+    }),
+    Live = asobi_match_lobby:live_match_count(),
+    application:set_env(asobi, match_max, Live),
+    try
+        {ok, T1, _} = asobi_matchmaker:add(~"cap1", #{mode => ~"capped"}),
+        {ok, T2, _} = asobi_matchmaker:add(~"cap2", #{mode => ~"capped"}),
+        timer:sleep(2500),
+        ?assertEqual([], asobi_match_lobby:list_matches(#{mode => ~"capped"})),
+        ?assertMatch({ok, #{status := pending, attempts := 0}}, asobi_matchmaker:get_ticket(T1)),
+        ?assertMatch({ok, #{status := pending, attempts := 0}}, asobi_matchmaker:get_ticket(T2)),
+        application:set_env(asobi, match_max, asobi_match_lobby:live_match_count() + 1),
+        #{match_id := MatchId} = wait_for_listed_match(~"capped", 40),
+        {ok, Pid} = asobi_match_server:whereis(MatchId),
+        asobi_match_server:cancel(Pid)
+    after
+        case PrevMax of
+            {ok, Max} -> application:set_env(asobi, match_max, Max);
+            undefined -> application:unset_env(asobi, match_max)
+        end,
+        restore_modes(Prev)
+    end,
+    Config.
+
+waiting_match() ->
+    Started = asobi_match_sup:start_match(#{
+        game_module => asobi_test_game, min_players => 4, max_players => 4
+    }),
+    case Started of
+        {ok, Pid} when is_pid(Pid) -> Pid
+    end.
+
+backfill_mode(Mode) ->
+    Prev = application:get_env(asobi, game_modes),
+    application:set_env(asobi, game_modes, #{
+        Mode => #{
+            module => asobi_test_game,
+            match_size => 2,
+            min_players => 4,
+            max_players => 4,
+            listed => true
+        }
+    }),
+    Prev.
+
+restore_modes({ok, Modes}) -> application:set_env(asobi, game_modes, Modes);
+restore_modes(undefined) -> application:unset_env(asobi, game_modes).
 
 wait_for_listed_match(_Mode, 0) ->
     ct:fail("matchmaker never spawned a match for the mode");

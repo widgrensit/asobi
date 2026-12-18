@@ -15,7 +15,7 @@ default to listed because their browser already shipped.
 """.
 
 -export([list_matches/0, list_matches/1, list_matches_cached/1]).
--export([find_or_create/2, find_or_create_unsafe/2, live_match_count/0]).
+-export([find_or_create/2, find_or_create_unsafe/2, live_match_count/0, has_capacity/0]).
 
 -define(LIST_CACHE_TTL_MS, 500).
 -define(PG_SCOPE, nova_scope).
@@ -240,14 +240,24 @@ match on every create, the amplification the listing cache exists to avoid.
 live_match_count() ->
     length(pg:get_members(?PG_SCOPE, ?LIVE_MATCHES_GROUP)).
 
+-doc """
+Whether the node may start another match: fewer than `asobi.match_max` are
+live. Asked by every route that starts one, here and in `m:asobi_matchmaker`.
+
+Not a reservation. Two routes that ask at the same moment can both be told
+yes, so the count can pass the cap by one.
+""".
+-spec has_capacity() -> boolean().
+has_capacity() ->
+    live_match_count() < application:get_env(asobi, match_max, ?DEFAULT_MAX_MATCHES).
+
 -spec spawn_match(binary(), map()) -> {ok, pid(), map()} | {error, term()}.
 spawn_match(Mode, ModeConfig) ->
-    Max = application:get_env(asobi, match_max, ?DEFAULT_MAX_MATCHES),
-    case live_match_count() >= Max of
+    case has_capacity() of
         true ->
-            {error, match_capacity_reached};
+            do_spawn(Mode, ModeConfig);
         false ->
-            do_spawn(Mode, ModeConfig)
+            {error, match_capacity_reached}
     end.
 
 -spec do_spawn(binary(), map()) -> {ok, pid(), map()} | {error, term()}.
