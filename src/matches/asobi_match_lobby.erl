@@ -255,7 +255,10 @@ do_spawn(Mode, ModeConfig) ->
     case asobi_game_modes:resolve_game_module(Mode) of
         {ok, GameMod, ExtraConfig} ->
             MatchSize = maps:get(match_size, ModeConfig, 2),
+            %% The named keys go last so that they win: an option can never replace a
+            %% value this function resolved or defaulted.
             Config = maps:merge(
+                asobi_game_modes:match_options(ModeConfig),
                 #{
                     mode => Mode,
                     game_module => GameMod,
@@ -264,8 +267,7 @@ do_spawn(Mode, ModeConfig) ->
                     max_players => maps:get(max_players, ModeConfig, MatchSize),
                     listed => maps:get(listed, ModeConfig, false),
                     quick_play => maps:get(quick_play, ModeConfig, false)
-                },
-                asobi_game_modes:match_options(ModeConfig)
+                }
             ),
             case asobi_match_sup:start_match(Config) of
                 {ok, Pid} when is_pid(Pid) ->

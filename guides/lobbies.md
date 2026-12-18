@@ -134,6 +134,7 @@ from 1 up to one hour:
 ```lua
 match_size      = 2
 min_players     = 4
+max_players     = 4
 waiting_timeout = 300000   -- five minutes to find the other two
 ```
 
@@ -146,7 +147,9 @@ from, so a bad value there, or from a caller of
 `{error, {bad_config, waiting_timeout}}`.
 
 A waiting match counts toward `match_max` for as long as it waits, so a long
-timeout on a mode that rarely fills holds those slots.
+timeout on a mode that rarely fills holds those slots. `match_max` refuses
+`match.find_or_create` past the cap; it does not stop the matchmaker from
+spawning, so keep the timeout short on a mode the matchmaker fills.
 
 ## Persistent world as a hub
 
