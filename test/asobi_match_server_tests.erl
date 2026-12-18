@@ -78,6 +78,7 @@ match_server_test_() ->
         {"waiting timeout stops match", fun waiting_timeout/0},
         {"waiting timeout defaults to a minute", fun waiting_timeout_default/0},
         {"bad waiting timeout refuses to start", fun waiting_timeout_refused/0},
+        {"bad tick rate refuses to start", fun tick_rate_refused/0},
         {"get_info works in all states", fun get_info_all_states/0},
         {"state backup and recovery", fun state_backup_recovery/0},
         {"generate_id produces valid uuidv7", fun generate_id_format/0},
@@ -331,6 +332,18 @@ waiting_timeout_refused() ->
     ],
     {ok, Pid} = asobi_match_server:start_link(Base#{waiting_timeout => 3600000}),
     gen_statem:stop(Pid).
+
+tick_rate_refused() ->
+    process_flag(trap_exit, true),
+    Base = ?BASE_CONFIG,
+    _ = [
+        ?assertEqual(
+            {error, {bad_config, tick_rate}},
+            asobi_match_server:start_link(Base#{tick_rate => TickRate})
+        )
+     || TickRate <- [0, -1, 1.5, infinity, foo, 16#100000000]
+    ],
+    ok.
 
 get_info_all_states() ->
     Pid = start_match(),
