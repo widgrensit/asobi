@@ -560,9 +560,9 @@ reported.
 A mode that resolves to no game module is `unknown_mode`
 (`matchmaker.unknown_mode`); a full queue is `queue_full`
 (`matchmaker.queue_full`); a player seated in a match that has not started is
-`already_in_match` (`matchmaker.already_in_match`). Re-adding for a mode you already have an open
-ticket for returns that same ticket rather than a second one, and sets
-`already_queued` to `true`.
+`already_in_match` (`matchmaker.already_in_match`). Re-adding for a mode you
+already have an open ticket for returns that same ticket rather than a second
+one, and sets `already_queued` to `true`.
 
 `already_queued` exists so a reconnecting client can tell "my resubmit was
 absorbed, my original wait still stands" from "freshly queued". Keep the

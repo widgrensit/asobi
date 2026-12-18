@@ -12,7 +12,8 @@
     cancel_ticket/1,
     supplied_party_is_not_accepted/1,
     other_player_cannot_read_ticket/1,
-    other_player_cannot_cancel_ticket/1
+    other_player_cannot_cancel_ticket/1,
+    add_ticket_refused_while_seated/1
 ]).
 
 all() ->
@@ -25,7 +26,8 @@ all() ->
         cancel_ticket,
         supplied_party_is_not_accepted,
         other_player_cannot_read_ticket,
-        other_player_cannot_cancel_ticket
+        other_player_cannot_cancel_ticket,
+        add_ticket_refused_while_seated
     ].
 
 init_per_suite(Config) ->
@@ -90,6 +92,35 @@ auth2(Config) ->
     {player2_token, Token} = lists:keyfind(player2_token, 1, Config),
     true = is_binary(Token),
     [{~"authorization", <<"Bearer ", Token/binary>>}].
+
+%% The refusal has to reach a REST client as its own code, not as a 500.
+add_ticket_refused_while_seated(Config) ->
+    {player1_id, PlayerId} = lists:keyfind(player1_id, 1, Config),
+    true = is_binary(PlayerId),
+    Started = asobi_match_sup:start_match(#{
+        game_module => asobi_test_game, min_players => 4, max_players => 4
+    }),
+    Match =
+        case Started of
+            {ok, Pid} when is_pid(Pid) -> Pid
+        end,
+    Session = asobi_test_helpers:fake_session(PlayerId),
+    try
+        ok = asobi_match_server:join(Match, PlayerId),
+        {ok, Resp} = nova_test:post(
+            "/api/v1/matchmaker",
+            #{headers => auth(Config), json => #{~"mode" => ~"ranked"}},
+            Config
+        ),
+        ?assertStatus(409, Resp),
+        ?assertMatch(
+            #{~"error" := #{~"code" := ~"matchmaker.already_in_match"}}, nova_test:json(Resp)
+        )
+    after
+        asobi_match_server:cancel(Match),
+        asobi_test_helpers:release_session(PlayerId, Session)
+    end,
+    Config.
 
 add_ticket(Config) ->
     {ok, Resp} = nova_test:post(

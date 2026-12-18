@@ -179,10 +179,11 @@ Whether the player is seated in a match that has not started.
 
 A match in `waiting` joins a process group named after each player it seats
 with a live session, and leaves it when that player leaves, their session goes
-down or the match starts. A match that stops drops out of its groups by itself. `m:asobi_matchmaker` reads this so that a
-player held by a waiting match cannot queue for another one: nothing else
-limits a player to one match, and each further match would hold a slot for as
-long as its waiting timeout lasts.
+down or the match starts. A match that stops drops out of its groups by itself.
+
+`m:asobi_matchmaker` reads this so that a player held by a waiting match cannot
+queue for another one: nothing else limits a player to one match, and each
+further match would hold a slot for as long as its waiting timeout lasts.
 """.
 -spec waiting_seat(binary()) -> boolean().
 waiting_seat(PlayerId) ->
@@ -336,8 +337,12 @@ waiting(info, {'DOWN', _MonRef, process, DownPid, _Reason}, State) when is_pid(D
 %% no clause and crashed the match server (waiting/3 has no catch-all) -
 %% handle_reconnect_call/3 already replies {error, no_reconnect_policy} or
 %% {error, not_in_match} correctly for this state, it was just unreachable.
-waiting({call, From}, {reconnect, PlayerId}, State) when is_binary(PlayerId) ->
-    handle_reconnect_call(From, PlayerId, State);
+waiting({call, From}, {reconnect, PlayerId}, #{players := Before} = State) when
+    is_binary(PlayerId)
+->
+    Result = handle_reconnect_call(From, PlayerId, State),
+    ok = hold_seat(PlayerId, Before, Result),
+    Result;
 %% asobi#290: asobi_ws_handler casts input as soon as the client holds a
 %% match_pid, which can be before the last player has joined - waiting/3 had
 %% no clause and no catch-all, so early input crashed the whole match. The

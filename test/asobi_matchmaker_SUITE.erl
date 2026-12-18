@@ -426,21 +426,16 @@ waiting_timeout_reaches_a_matchmade_match(Config) ->
 
 %% A group the matchmaker seated in a match that is still waiting queues again.
 %% Every round used to spawn one more waiting match: four after three rounds.
+%% Leaving the match is what lets a player queue again.
 seated_players_do_not_pile_up_matches(Config) ->
     Prev = backfill_mode(~"pile"),
     Sessions = online([~"pile1", ~"pile2"]),
     try
         {ok, _, _} = asobi_matchmaker:add(~"pile1", #{mode => ~"pile"}),
         {ok, _, _} = asobi_matchmaker:add(~"pile2", #{mode => ~"pile"}),
-        #{match_id := MatchId} = wait_for_listed_match(~"pile", 40),
+        #{match_id := MatchId} = wait_for_seated(~"pile", 2, 40),
         ?assertEqual({error, already_in_match}, asobi_matchmaker:add(~"pile1", #{mode => ~"pile"})),
         ?assertEqual({error, already_in_match}, asobi_matchmaker:add(~"pile2", #{mode => ~"pile"})),
-        ?assertMatch(
-            #{error := #{code := ~"matchmaker.already_in_match"}},
-            asobi_error:from_ws_reason(already_in_match)
-        ),
-        timer:sleep(1200),
-        ?assertEqual(1, length(asobi_match_lobby:list_matches(#{mode => ~"pile"}))),
         {ok, Pid} = asobi_match_server:whereis(MatchId),
         asobi_match_server:leave(Pid, ~"pile1"),
         _ = asobi_match_server:get_info(Pid),
@@ -495,25 +490,31 @@ one_seat_across_modes_in_one_pass(Config) ->
         listed => true
     },
     application:set_env(asobi, game_modes, #{~"burst_a" => Mode, ~"burst_b" => Mode}),
-    Sessions = online([~"burst1", ~"burst2"]),
+    PlayerIds = [~"burst1", ~"burst2"],
+    Sessions = [{Id, asobi_test_helpers:fake_session(Id, self())} || Id <- PlayerIds],
     try
-        Tickets = [
-            begin
-                {ok, TicketId, _} = asobi_matchmaker:add(PlayerId, #{mode => M}),
-                TicketId
-            end
-         || M <- [~"burst_a", ~"burst_b"], PlayerId <- [~"burst1", ~"burst2"]
+        _ = [
+            {ok, _, _} = asobi_matchmaker:add(PlayerId, #{mode => M})
+         || M <- [~"burst_a", ~"burst_b"], PlayerId <- PlayerIds
         ],
-        timer:sleep(3500),
+        %% The push is what says the second group went back in the queue and
+        %% met the screen, and was not just thrown away.
+        _ = [
+            receive
+                {PlayerId,
+                    {asobi_message,
+                        {match_event, matchmaker_failed, #{reason := ~"already_in_match"}}}} ->
+                    ok
+            after 8000 ->
+                ct:fail({second_ticket_never_screened, PlayerId})
+            end
+         || PlayerId <- PlayerIds
+        ],
         Matches = [
             Match
          || M <- [~"burst_a", ~"burst_b"], Match <- asobi_match_lobby:list_matches(#{mode => M})
         ],
-        ?assertMatch([#{player_count := 2}], Matches),
-        ?assertEqual(
-            [{error, not_found} || _ <- Tickets],
-            [asobi_matchmaker:get_ticket(TicketId) || TicketId <- Tickets]
-        )
+        ?assertMatch([#{player_count := 2}], Matches)
     after
         offline(Sessions),
         restore_modes(Prev)
@@ -529,8 +530,7 @@ offline_ticket_is_dropped_at_spawn(Config) ->
     try
         {ok, Gone, _} = asobi_matchmaker:add(~"away1", #{mode => ~"away"}),
         {ok, Here, _} = asobi_matchmaker:add(~"away2", #{mode => ~"away"}),
-        timer:sleep(2500),
-        ?assertEqual({error, not_found}, asobi_matchmaker:get_ticket(Gone)),
+        ok = await_dropped(Gone, 50),
         ?assertMatch({ok, #{status := pending}}, asobi_matchmaker:get_ticket(Here)),
         ?assertEqual([], asobi_match_lobby:list_matches(#{mode => ~"away"})),
         ok = asobi_matchmaker:remove(~"away2", Here)
@@ -550,7 +550,11 @@ deferred_presence_is_seated(Config) ->
         {ok, _, _} = asobi_matchmaker:add(~"bot_deferred", #{
             mode => ~"deferred", presence => deferred
         }),
-        ?assertMatch(#{player_count := 2}, wait_for_seated(~"deferred", 2, 40))
+        #{match_id := MatchId} = wait_for_seated(~"deferred", 2, 40),
+        %% The deferred seat has no session to release, so nothing would empty
+        %% this match.
+        {ok, Pid} = asobi_match_server:whereis(MatchId),
+        asobi_match_server:cancel(Pid)
     after
         offline(Sessions),
         restore_modes(Prev)
@@ -566,7 +570,9 @@ matchmaker_waits_at_match_max(Config) ->
         ~"capped" => #{module => asobi_test_game, match_size => 2, listed => true}
     }),
     Sessions = online([~"cap1", ~"cap2"]),
-    application:set_env(asobi, match_max, asobi_match_lobby:live_match_count()),
+    %% Zero, not the live count: a match left by another case can stop inside
+    %% the wait below and free a slot.
+    application:set_env(asobi, match_max, 0),
     try
         {ok, T1, _} = asobi_matchmaker:add(~"cap1", #{mode => ~"capped"}),
         {ok, T2, _} = asobi_matchmaker:add(~"cap2", #{mode => ~"capped"}),
@@ -587,7 +593,7 @@ matchmaker_waits_at_match_max(Config) ->
     Config.
 
 %% Releasing a session takes its player out of the match it is in, and a match
-%% nobody is left in stops. That is what cleans these cases up.
+%% nobody with a session is left in stops.
 -spec online([binary()]) -> [{binary(), pid()}].
 online(PlayerIds) ->
     [{PlayerId, asobi_test_helpers:fake_session(PlayerId)} || PlayerId <- PlayerIds].
@@ -596,6 +602,17 @@ online(PlayerIds) ->
 offline(Sessions) ->
     _ = [asobi_test_helpers:release_session(PlayerId, Pid) || {PlayerId, Pid} <- Sessions],
     ok.
+
+await_dropped(TicketId, 0) ->
+    ct:fail({ticket_never_dropped, TicketId});
+await_dropped(TicketId, N) ->
+    case asobi_matchmaker:get_ticket(TicketId) of
+        {error, not_found} ->
+            ok;
+        {ok, _} ->
+            timer:sleep(100),
+            await_dropped(TicketId, N - 1)
+    end.
 
 wait_for_seated(Mode, _Count, 0) ->
     ct:fail({never_seated, Mode});

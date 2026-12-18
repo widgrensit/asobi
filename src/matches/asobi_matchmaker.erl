@@ -46,6 +46,17 @@ spawns a match, and pushes `match.matched` to each player. A single
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
+-doc """
+Queue a player for a mode. `Params` takes `mode` and `properties`.
+
+Answers `{error, already_in_match}` for a player seated in a match that has
+not started. Queueing again would seat them in one more.
+
+A ticket for a match mode is dropped when its group forms if the player has no
+live session then, because nothing could remove them from the match. A caller
+whose participant gets its process only once the match exists, as a bot does,
+passes `presence => deferred` to be seated regardless.
+""".
 -spec add(binary(), map()) -> {ok, binary(), map()} | {error, queue_full | already_in_match}.
 add(PlayerId, Params) ->
     case gen_server:call(?MODULE, {add, PlayerId, Params}) of

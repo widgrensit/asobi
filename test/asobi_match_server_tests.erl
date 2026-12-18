@@ -83,6 +83,9 @@ match_server_test_() ->
         {"a seat is released when its session goes down",
             fun waiting_seat_released_with_the_session/0},
         {"a seat with no session is not held", fun waiting_seat_needs_a_session/0},
+        {"a seat is released when its player rejoins with no session",
+            fun waiting_seat_released_when_rejoined_without_session/0},
+        {"a reconnect while waiting takes the seat", fun waiting_seat_taken_on_reconnect/0},
         {"bad tick rate refuses to start", fun tick_rate_refused/0},
         {"get_info works in all states", fun get_info_all_states/0},
         {"state backup and recovery", fun state_backup_recovery/0},
@@ -383,9 +386,7 @@ waiting_seat_released_with_the_session() ->
         ok = asobi_match_server:join(Pid, ~"seat6"),
         ?assert(asobi_match_server:waiting_seat(~"seat6")),
         asobi_test_helpers:release_session(~"seat6", Goes),
-        ?assertMatch(
-            {waiting, #{players := Players}} when map_size(Players) =:= 1, sys:get_state(Pid)
-        ),
+        ok = await_roster(Pid, 1, 50),
         ?assertNot(asobi_match_server:waiting_seat(~"seat6")),
         ?assert(asobi_match_server:waiting_seat(~"seat5"))
     after
@@ -405,6 +406,58 @@ waiting_seat_needs_a_session() ->
         asobi_test_helpers:with_session(~"seat7", fun() ->
             ok = asobi_match_server:join(Pid, ~"seat7"),
             ?assert(asobi_match_server:waiting_seat(~"seat7"))
+        end)
+    after
+        stop(Pid)
+    end.
+
+%% The match sees the session go down on its own schedule, not the test's.
+await_roster(_Pid, _Size, 0) ->
+    timeout;
+await_roster(Pid, Size, N) ->
+    case sys:get_state(Pid) of
+        {_, #{players := Players}} when map_size(Players) =:= Size ->
+            ok;
+        _ ->
+            timer:sleep(20),
+            await_roster(Pid, Size, N - 1)
+    end.
+
+%% A seated player who joins again with no session has lost the monitor that
+%% would have released the seat, so the seat has to go with it.
+waiting_seat_released_when_rejoined_without_session() ->
+    Session = asobi_test_helpers:fake_session(~"seat8"),
+    Pid = start_match(#{min_players => 3}),
+    try
+        ok = asobi_match_server:join(Pid, ~"seat8"),
+        ?assert(asobi_match_server:waiting_seat(~"seat8")),
+        _ = pg:leave(nova_scope, {player, ~"seat8"}, Session),
+        ok = asobi_match_server:join(Pid, ~"seat8"),
+        ?assertNot(asobi_match_server:waiting_seat(~"seat8"))
+    after
+        stop(Pid),
+        asobi_test_helpers:release_session(~"seat8", Session)
+    end.
+
+waiting_seat_taken_on_reconnect() ->
+    ok = asobi_test_helpers:assert_no_session(~"seat9"),
+    Pid = start_match(#{
+        min_players => 3,
+        reconnect => #{
+            grace_period => 30_000,
+            during_grace => idle,
+            on_reconnect => resume,
+            on_expire => remove,
+            pause_match => false,
+            max_offline_total => infinity
+        }
+    }),
+    try
+        ok = asobi_match_server:join(Pid, ~"seat9"),
+        ?assertNot(asobi_match_server:waiting_seat(~"seat9")),
+        asobi_test_helpers:with_session(~"seat9", fun() ->
+            ok = asobi_match_server:reconnect(Pid, ~"seat9"),
+            ?assert(asobi_match_server:waiting_seat(~"seat9"))
         end)
     after
         stop(Pid)

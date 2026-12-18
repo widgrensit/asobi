@@ -13,6 +13,7 @@
     ws_match_input_hint_rate_limited/1,
     ws_script_error_rendered_as_extension_error/1,
     ws_matchmaker_add_omitted_mode_rejected/1,
+    ws_matchmaker_add_refused_while_seated/1,
     ws_backfill_join_binds_the_session/1,
     ws_join_a_locked_match_is_refused/1
 ]).
@@ -28,6 +29,7 @@ all() ->
         ws_match_input_hint_rate_limited,
         ws_script_error_rendered_as_extension_error,
         ws_matchmaker_add_omitted_mode_rejected,
+        ws_matchmaker_add_refused_while_seated,
         ws_backfill_join_binds_the_session,
         ws_join_a_locked_match_is_refused
     ].
@@ -177,6 +179,62 @@ ws_matchmaker_add_omitted_mode_rejected(Config) ->
         },
         Reply
     ),
+    Config.
+
+%% A player who joined a match that has not started cannot queue. The refusal
+%% has to come back as an error frame the client can read.
+ws_matchmaker_add_refused_while_seated(Config) ->
+    {_PlayerId, Token} = register_player(~"mmheld", Config),
+    Conn = ws_connect_authed(Token, Config),
+    Prev = application:get_env(asobi, game_modes),
+    application:set_env(asobi, game_modes, #{~"held_ws" => #{module => asobi_test_game}}),
+    Started = asobi_match_sup:start_match(#{
+        game_module => asobi_test_game, min_players => 4, max_players => 4
+    }),
+    MatchPid =
+        case Started of
+            {ok, Pid} when is_pid(Pid) -> Pid
+        end,
+    try
+        ok = nova_test_ws:send_json(
+            #{
+                ~"type" => ~"match.join",
+                ~"cid" => ~"held1",
+                ~"payload" => #{
+                    ~"match_id" => maps:get(match_id, asobi_match_server:get_info(MatchPid))
+                }
+            },
+            Conn
+        ),
+        {ok, _} = recv_until(
+            fun(M) -> maps:get(~"type", M, undefined) =:= ~"match.joined" end, Conn
+        ),
+        ok = nova_test_ws:send_json(
+            #{
+                ~"type" => ~"matchmaker.add",
+                ~"cid" => ~"held2",
+                ~"payload" => #{~"mode" => ~"held_ws"}
+            },
+            Conn
+        ),
+        {ok, Reply} = recv_until(
+            fun(M) -> maps:get(~"type", M, undefined) =:= ~"error" end, Conn
+        ),
+        ?assertMatch(
+            #{
+                ~"cid" := ~"held2",
+                ~"payload" := #{~"type" := ~"matchmaker.add", ~"reason" := ~"already_in_match"}
+            },
+            Reply
+        )
+    after
+        nova_test_ws:close(Conn),
+        asobi_match_server:cancel(MatchPid),
+        case Prev of
+            {ok, Modes} -> application:set_env(asobi, game_modes, Modes);
+            undefined -> application:unset_env(asobi, game_modes)
+        end
+    end,
     Config.
 
 %% A WS that opens and never sends `session.connect` must be closed by

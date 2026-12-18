@@ -142,6 +142,10 @@ with a new ticket and `already_queued: false`. This applies to a ticket taken
 over REST as well: the match is played over the WebSocket, so it has to be open
 by then.
 
+An Erlang caller of `asobi_matchmaker:add/2` that queues a participant with no
+session of its own, such as a bot it starts once the match exists, passes
+`presence => deferred` to keep the ticket.
+
 A group that forms while the node is running `match_max` matches is not a
 failure. It keeps its tickets and waits for a slot, and each ticket still
 expires at `max_wait_seconds`.
