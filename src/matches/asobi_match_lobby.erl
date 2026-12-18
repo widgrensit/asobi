@@ -255,15 +255,18 @@ do_spawn(Mode, ModeConfig) ->
     case asobi_game_modes:resolve_game_module(Mode) of
         {ok, GameMod, ExtraConfig} ->
             MatchSize = maps:get(match_size, ModeConfig, 2),
-            Config = #{
-                mode => Mode,
-                game_module => GameMod,
-                game_config => ExtraConfig,
-                min_players => maps:get(min_players, ModeConfig, MatchSize),
-                max_players => maps:get(max_players, ModeConfig, MatchSize),
-                listed => maps:get(listed, ModeConfig, false),
-                quick_play => maps:get(quick_play, ModeConfig, false)
-            },
+            Config = maps:merge(
+                #{
+                    mode => Mode,
+                    game_module => GameMod,
+                    game_config => ExtraConfig,
+                    min_players => maps:get(min_players, ModeConfig, MatchSize),
+                    max_players => maps:get(max_players, ModeConfig, MatchSize),
+                    listed => maps:get(listed, ModeConfig, false),
+                    quick_play => maps:get(quick_play, ModeConfig, false)
+                },
+                asobi_game_modes:match_options(ModeConfig)
+            ),
             case asobi_match_sup:start_match(Config) of
                 {ok, Pid} when is_pid(Pid) ->
                     %% Both branches return the listing projection. The find

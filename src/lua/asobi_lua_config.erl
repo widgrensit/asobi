@@ -348,6 +348,7 @@ read_match_globals(ScriptPath, St) ->
     BorderBand = read_global_number(~"border_band", St),
     EmptyGraceMs = read_global_int(~"empty_grace_ms", St),
     PlayerTtlMs = read_global_int(~"player_ttl_ms", St),
+    WaitingTimeout = read_waiting_timeout(ScriptPath, St),
     case MatchSize of
         undefined ->
             {error, {ScriptPath, ~"match_size global is required"}};
@@ -387,7 +388,8 @@ read_match_globals(ScriptPath, St) ->
             %% min_players; nothing could set it. Omitted here it defaults to
             %% match_size downstream, so declaring nothing changes nothing.
             Config17 = maybe_add_int(Config16, min_players, MinPlayers),
-            {ok, Config17};
+            Config18 = maybe_add_int(Config17, waiting_timeout, WaitingTimeout),
+            {ok, Config18};
         _ ->
             {error, {ScriptPath, ~"match_size must be a positive integer"}}
     end.
@@ -725,9 +727,29 @@ warn_ignored_global(Name, ScriptPath, Reason, Value) ->
         global => Name,
         reason => Reason,
         value => Value,
-        hint => ~"expected true or false; the mode default applies"
+        hint => hint(Reason)
     }),
     undefined.
+
+hint(out_of_range) -> ~"expected milliseconds, from 1 up to one hour; the default applies";
+hint(_) -> ~"expected true or false; the mode default applies".
+
+%% A match refuses to start on a timeout it does not accept, so a value out of
+%% range is dropped here, where the script that wrote it can be named.
+read_waiting_timeout(ScriptPath, St) ->
+    case read_global_int(~"waiting_timeout", St) of
+        undefined ->
+            undefined;
+        Timeout ->
+            case asobi_match_server:valid_waiting_timeout(Timeout) of
+                true ->
+                    Timeout;
+                false ->
+                    warn_ignored_global(
+                        ~"waiting_timeout", ScriptPath, out_of_range, describe(Timeout)
+                    )
+            end
+    end.
 
 read_global_string(Name, St) ->
     case luerl:get_table_keys([Name], St) of

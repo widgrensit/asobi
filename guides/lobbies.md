@@ -15,7 +15,7 @@ picking one and wiring it up.
 | Processes | 1 | 6 (instance sup, zone sup, zone manager, one zone, ticker, world server) |
 | Ticks while idle | none | yes, at `tick_rate` |
 | Presence | you broadcast it | free, from the tick loop |
-| Lifetime | starts at `min_players`, gives up after 60s | survives empty if `persistent` |
+| Lifetime | starts at `min_players`, gives up after `waiting_timeout` (60s) | survives empty if `persistent` |
 
 A waiting match is the cheaper shape, but the row above that decides it is
 "who can create one". Read the next section before choosing it.
@@ -128,10 +128,22 @@ away one specific player rather than everybody, return `nil` from
 A match that does not reach `min_players` within 60 seconds stops itself. Fine
 for quick play; too short if you want players assembling at their own pace.
 
-The value is not exposed per mode. An Erlang caller of
-`asobi_match_sup:start_match/1` can set it with `waiting_timeout`, in
-milliseconds, from 1 up to one hour. Anything else is refused with
-`{error, {bad_config, waiting_timeout}}` and no match starts.
+Set `waiting_timeout` on the mode to change it. The value is in milliseconds,
+from 1 up to one hour:
+
+```lua
+match_size      = 2
+min_players     = 4
+waiting_timeout = 300000   -- five minutes to find the other two
+```
+
+A value outside that range is not applied. From a Lua script it is dropped
+with a `lua_config_global_ignored` warning and the default stays. From Erlang
+mode config, or from a caller of `asobi_match_sup:start_match/1`, the match
+refuses to start with `{error, {bad_config, waiting_timeout}}`.
+
+A waiting match counts toward `match_max` for as long as it waits, so a long
+timeout on a mode that rarely fills holds those slots.
 
 ## Persistent world as a hub
 

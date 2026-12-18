@@ -530,14 +530,17 @@ spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed) ->
     MinPlayers = maps:get(min_players, ModeConfig, MatchSize),
     case asobi_game_modes:resolve_game_module(Mode) of
         {ok, GameMod, ExtraConfig} ->
-            Config = #{
-                mode => Mode,
-                game_module => GameMod,
-                game_config => ExtraConfig,
-                min_players => MinPlayers,
-                max_players => MaxPlayers,
-                listed => maps:get(listed, ModeConfig, false)
-            },
+            Config = maps:merge(
+                #{
+                    mode => Mode,
+                    game_module => GameMod,
+                    game_config => ExtraConfig,
+                    min_players => MinPlayers,
+                    max_players => MaxPlayers,
+                    listed => maps:get(listed, ModeConfig, false)
+                },
+                asobi_game_modes:match_options(ModeConfig)
+            ),
             case asobi_match_sup:start_match(Config) of
                 {ok, MatchPid} when is_pid(MatchPid) ->
                     Now = erlang:system_time(millisecond),

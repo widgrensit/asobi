@@ -15,6 +15,7 @@ depends on no bridge module.
     mode_config/1,
     resolve_game_module/1,
     world_config/1,
+    match_options/1,
     global_chat_channels/0
 ]).
 
@@ -98,6 +99,17 @@ lua_provider(Kind, Script) ->
         _ ->
             {error, lua_runtime_unavailable}
     end.
+
+-doc """
+The optional keys of a mode that a match start config takes as they are.
+
+Both places that start a match, the matchmaker and the match lobby, merge
+this in. A key wired into one and not the other is read on one route into a
+match and silently ignored on the other.
+""".
+-spec match_options(map()) -> map().
+match_options(ModeConfig) ->
+    maps:with([waiting_timeout], ModeConfig).
 
 -doc """
 Build a world server config map from a mode's game_modes config.

@@ -182,3 +182,10 @@ untyped_mode_refused() ->
 %% mode gets the same answer it always did.
 unknown_mode_still_not_found() ->
     ?assertEqual({error, not_found}, asobi_game_modes:world_config(~"no_such_mode")).
+
+match_options_test() ->
+    ?assertEqual(
+        #{waiting_timeout => 90000},
+        asobi_game_modes:match_options(#{match_size => 2, waiting_timeout => 90000})
+    ),
+    ?assertEqual(#{}, asobi_game_modes:match_options(#{match_size => 2})).

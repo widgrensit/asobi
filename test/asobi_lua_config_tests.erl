@@ -79,6 +79,8 @@ config_test_() ->
         {"min_players reaches the mode config (#481)", fun min_players_global_forwarded/0},
         {"min_players absent leaves the key out so match_size still defaults it (#481)",
             fun min_players_absent_keeps_match_size/0},
+        {"waiting_timeout reaches the mode config", fun waiting_timeout_global_forwarded/0},
+        {"a waiting_timeout out of range is dropped", fun waiting_timeout_out_of_range_dropped/0},
         {"absent listed/quick_play leave the per-kind defaults alone",
             fun discovery_flags_absent_keep_defaults/0},
         {"a non-boolean listed is ignored and warns rather than failing open",
@@ -814,6 +816,38 @@ min_players_global_forwarded() ->
     ?assertEqual(4, maps:get(min_players, Mode)),
     ?assertEqual(2, maps:get(match_size, Mode)),
     cleanup_temp_dir(TmpDir).
+
+waiting_timeout_global_forwarded() ->
+    TmpDir = make_temp_dir(),
+    {ok, Content} = file:read_file(fixture("config_waiting_timeout.lua")),
+    ok = file:write_file(filename:join(TmpDir, "match.lua"), Content),
+    application:set_env(asobi, game_dir, TmpDir),
+    ok = asobi_lua_config:maybe_load_game_config(),
+    Mode = maps:get(~"default", get_game_modes()),
+    ?assertEqual(120000, maps:get(waiting_timeout, Mode)),
+    cleanup_temp_dir(TmpDir).
+
+%% A match refuses to start on a timeout it does not accept, so a mode must
+%% never carry one: every match of that mode would fail to spawn.
+waiting_timeout_out_of_range_dropped() ->
+    {ok, Content} = file:read_file(fixture("config_waiting_timeout.lua")),
+    _ = [
+        begin
+            TmpDir = make_temp_dir(),
+            ok = file:write_file(
+                filename:join(TmpDir, "match.lua"),
+                binary:replace(Content, ~"120000", Value)
+            ),
+            application:set_env(asobi, game_dir, TmpDir),
+            ok = asobi_lua_config:maybe_load_game_config(),
+            Mode = maps:get(~"default", get_game_modes()),
+            ?assertNot(maps:is_key(waiting_timeout, Mode)),
+            ?assertEqual(4, maps:get(min_players, Mode)),
+            cleanup_temp_dir(TmpDir)
+        end
+     || Value <- [~"0", ~"-5", ~"3600001", ~"'soon'"]
+    ],
+    ok.
 
 min_players_absent_keeps_match_size() ->
     %% The compatibility case, and the reason the default lives downstream

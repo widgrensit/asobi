@@ -21,6 +21,7 @@ Declare settings as globals at the top of your match script:
 match_size = 4
 max_players = 10
 min_players = 4     -- defaults to match_size; higher makes the match wait for backfill
+waiting_timeout = 120000   -- ms a match waits for min_players; defaults to 60000
 quick_play = true   -- defaults to FALSE for matches: without it match.find_or_create refuses
 strategy = "fill"
 bots = { script = "bots/arena_bot.lua" }
@@ -30,7 +31,8 @@ bots = { script = "bots/arena_bot.lua" }
 |--------|----------|---------|-------------|
 | `match_size` | yes | none | Minimum players to start a match |
 | `max_players` | no | `match_size` | Maximum players per match |
-| `min_players` | no | `match_size` | Players needed before the loop starts. Higher than `match_size` spawns a match that waits for backfill, and gives up after 60s |
+| `min_players` | no | `match_size` | Players needed before the loop starts. Higher than `match_size` spawns a match that waits for backfill, and gives up after `waiting_timeout` |
+| `waiting_timeout` | no | `60000` | Milliseconds a match waits to reach `min_players` before it stops, from 1 up to one hour. See [the waiting timeout](lobbies.md#the-waiting-timeout) |
 | `strategy` | no | `"fill"` | `"fill"`, `"skill_based"`, or a custom module |
 | `bots` | no | none | `{ script = "path/to/bot.lua" }` - see [Bots](lua-bots.md) |
 | `game_type` | no | `"match"` | `"match"` or `"world"` |
