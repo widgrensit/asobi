@@ -781,7 +781,9 @@ handle_message(
                             ticket_id => TicketId, status => ~"pending"
                         });
                     {error, queue_full} ->
-                        encode_error(Cid, ~"queue_full", #{type => ~"matchmaker.add"})
+                        encode_error(Cid, ~"queue_full", #{type => ~"matchmaker.add"});
+                    {error, already_in_match} ->
+                        encode_error(Cid, ~"already_in_match", #{type => ~"matchmaker.add"})
                 end
         end,
     {reply, {text, Reply}, State};

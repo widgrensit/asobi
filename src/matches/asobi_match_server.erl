@@ -36,6 +36,7 @@ the place to put callback hardening.
 -export([listing_info/1]).
 -export([whereis/1]).
 -export([valid_waiting_timeout/1]).
+-export([waiting_seat/1]).
 
 -define(PG_SCOPE, nova_scope).
 -export([start_vote/2, cast_vote/4, use_veto/3, broadcast_event/3, set_joinable/2]).
@@ -54,6 +55,7 @@ the place to put callback hardening.
 %% than this is a mistake, not a rate.
 -define(MAX_TICK_RATE, 16#ffffffff).
 -define(STATE_TABLE, asobi_match_state).
+-define(WAITING_SEAT(PlayerId), {asobi_waiting_seat, PlayerId}).
 %% #304: mirrors asobi_ws_handler's ?WS_MAX_PAYLOAD_BYTES. game.broadcast's
 %% payload is fanned out to every player in the match, so an unbounded
 %% payload multiplies egress bandwidth and per-socket buffer memory by
@@ -172,6 +174,23 @@ any other callback.
 set_joinable(Pid, Joinable) when is_boolean(Joinable) ->
     gen_statem:cast(Pid, {set_joinable, Joinable}).
 
+-doc """
+Whether the player is seated in a match that has not started.
+
+A match in `waiting` joins a process group named after each player it seats
+with a live session, and leaves it when that player leaves, their session goes
+down or the match starts. A match that stops drops out of its groups by itself.
+
+`m:asobi_matchmaker` reads this so that a player held by a waiting match cannot
+queue for another one: nothing else limits a player to one match, and each
+further match would hold a slot for as long as its waiting timeout lasts.
+""".
+-spec waiting_seat(binary()) -> boolean().
+waiting_seat(PlayerId) ->
+    %% A stopped match is in the group until pg has seen it go.
+    Held = pg:get_local_members(?PG_SCOPE, ?WAITING_SEAT(PlayerId)),
+    [Pid || Pid <- Held, is_process_alive(Pid)] =/= [].
+
 -spec whereis(binary()) -> {ok, pid()} | error.
 whereis(MatchId) ->
     case pg:get_members(?PG_SCOPE, {asobi_match_server, MatchId}) of
@@ -281,8 +300,10 @@ init(Config, WaitingTimeout) ->
 waiting(enter, _OldState, State) ->
     Timeout = maps:get(waiting_timeout, State, ?WAITING_TIMEOUT),
     {keep_state_and_data, [{state_timeout, Timeout, waiting_timeout}]};
-waiting({call, From}, {join, PlayerId, Ctx}, State) ->
-    handle_join(From, PlayerId, Ctx, State);
+waiting({call, From}, {join, PlayerId, Ctx}, #{players := Before} = State) ->
+    Result = handle_join(From, PlayerId, Ctx, State),
+    ok = hold_seat(PlayerId, Before, Result),
+    Result;
 waiting({call, From}, get_info, State) ->
     {keep_state_and_data, [{reply, From, match_info(waiting, State)}]};
 waiting({call, From}, {get_info, listing}, State) ->
@@ -290,6 +311,7 @@ waiting({call, From}, {get_info, listing}, State) ->
 waiting(state_timeout, waiting_timeout, State) ->
     {stop, {shutdown, timeout}, State};
 waiting(cast, {leave, PlayerId}, State) ->
+    ok = release_seat(PlayerId),
     handle_leave(PlayerId, State);
 %% Gathering is exactly when a game wants to tell the room someone arrived.
 %% Players are already in `players` and presence is live, so delivery works
@@ -305,15 +327,22 @@ waiting(cast, {broadcast_event, Event, Payload}, State) ->
 %% taking every player already in the lobby down with it.
 waiting(info, {'DOWN', _MonRef, process, DownPid, _Reason}, State) when is_pid(DownPid) ->
     case find_player_by_pid(DownPid, State) of
-        {ok, PlayerId} -> handle_leave(PlayerId, State);
-        none -> keep_state_and_data
+        {ok, PlayerId} ->
+            ok = release_seat(PlayerId),
+            handle_leave(PlayerId, State);
+        none ->
+            keep_state_and_data
     end;
 %% asobi#285: without this clause a reconnect/2 call while still waiting hit
 %% no clause and crashed the match server (waiting/3 has no catch-all) -
 %% handle_reconnect_call/3 already replies {error, no_reconnect_policy} or
 %% {error, not_in_match} correctly for this state, it was just unreachable.
-waiting({call, From}, {reconnect, PlayerId}, State) when is_binary(PlayerId) ->
-    handle_reconnect_call(From, PlayerId, State);
+waiting({call, From}, {reconnect, PlayerId}, #{players := Before} = State) when
+    is_binary(PlayerId)
+->
+    Result = handle_reconnect_call(From, PlayerId, State),
+    ok = hold_seat(PlayerId, Before, Result),
+    Result;
 %% asobi#290: asobi_ws_handler casts input as soon as the client holds a
 %% match_pid, which can be before the last player has joined - waiting/3 had
 %% no clause and no catch-all, so early input crashed the whole match. The
@@ -341,7 +370,8 @@ waiting(cast, cancel, State) ->
 
 -spec running(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
-running(enter, _OldState, #{tick_rate := TickRate, match_id := MatchId} = State) ->
+running(enter, OldState, #{tick_rate := TickRate, match_id := MatchId} = State) ->
+    ok = release_seats(OldState, State),
     backup_state(MatchId, running, State),
     asobi_telemetry:match_started(MatchId, maps:get(mode, State, undefined)),
     {keep_state_and_data, [{state_timeout, TickRate, tick}]};
@@ -711,6 +741,37 @@ log_dropped_input(MatchId, PlayerId, Reason) ->
         false ->
             ok
     end.
+
+%% The join that starts the match holds no seat: the match is no longer waiting.
+%%
+%% A seat is held only while a session is monitored for it, because that
+%% monitor is what lets it go: a seat taken with no live session has no leave
+%% and no `DOWN` coming, and holding it would lock the player out of the queue
+%% until the waiting timeout, with nothing they could do about it. A second
+%% join by a seated player changes the hold only if it changes that.
+hold_seat(PlayerId, Before, {keep_state, #{players := Players}, _Actions}) ->
+    case {monitored(PlayerId, Players), monitored(PlayerId, Before)} of
+        {true, false} -> pg:join(?PG_SCOPE, ?WAITING_SEAT(PlayerId), self());
+        {false, true} -> release_seat(PlayerId);
+        {_, _} -> ok
+    end;
+hold_seat(_PlayerId, _Before, _Result) ->
+    ok.
+
+monitored(PlayerId, Players) ->
+    case Players of
+        #{PlayerId := #{monitor_ref := MonRef}} -> is_reference(MonRef);
+        #{} -> false
+    end.
+
+release_seat(PlayerId) ->
+    _ = pg:leave(?PG_SCOPE, ?WAITING_SEAT(PlayerId), self()),
+    ok.
+
+release_seats(waiting, #{players := Players}) ->
+    lists:foreach(fun release_seat/1, maps:keys(Players));
+release_seats(_OldState, _State) ->
+    ok.
 
 handle_join(
     From,

@@ -277,6 +277,11 @@ working and a new one reads one place: see `legacy/2`.
     {~"chat.too_many_channels", 429, ~"This connection has joined too many channels."},
     {~"matchmaker.unknown_mode", 400, ~"No game mode is configured under this name."},
     {~"matchmaker.queue_full", 503, ~"The matchmaking queue is full."},
+    {
+        ~"matchmaker.already_in_match",
+        409,
+        ~"This player is seated in a match that has not started. Leave it before queueing."
+    },
 
     %% Fallback for a WebSocket reason with no code of its own yet.
     {~"ws.request_failed", 400, ~"The request failed. See `details.reason`."}
@@ -310,6 +315,7 @@ working and a new one reads one place: see `legacy/2`.
     {~"too_many_channels", ~"chat.too_many_channels"},
     {~"unknown_mode", ~"matchmaker.unknown_mode"},
     {~"queue_full", ~"matchmaker.queue_full"},
+    {~"already_in_match", ~"matchmaker.already_in_match"},
     {~"not_owner", ~"forbidden"},
     {~"blocked", ~"dm.blocked"},
     {~"content_empty", ~"dm.content_empty"},

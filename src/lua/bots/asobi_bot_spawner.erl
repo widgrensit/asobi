@@ -411,7 +411,7 @@ fill_until_loop(_Mode, Index, _Added, Limit, _Needed, _Names) when Index > Limit
     ok;
 fill_until_loop(Mode, Index, Added, Limit, Needed, Names) ->
     BotId = bot_name(Index, Names),
-    case asobi_matchmaker:add(BotId, #{mode => Mode}) of
+    case asobi_matchmaker:add(BotId, #{mode => Mode, presence => deferred}) of
         {error, queue_full} ->
             ?LOG_WARNING(#{
                 msg => ~"bot fill stopped: matchmaker queue full",
@@ -419,6 +419,8 @@ fill_until_loop(Mode, Index, Added, Limit, Needed, Names) ->
                 bots_added => Added
             });
         {ok, _TicketId, #{already_queued := true}} ->
+            fill_until_loop(Mode, Index + 1, Added, Limit, Needed, Names);
+        {error, already_in_match} ->
             fill_until_loop(Mode, Index + 1, Added, Limit, Needed, Names);
         _ ->
             fill_until_loop(Mode, Index + 1, Added + 1, Limit, Needed, Names)

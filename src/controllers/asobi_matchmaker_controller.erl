@@ -20,7 +20,9 @@ add(#{json := Params, auth_data := #{player_id := PlayerId}} = _Req) when
                 {ok, TicketId, Meta} ->
                     {json, 200, #{}, Meta#{ticket_id => TicketId, status => ~"pending"}};
                 {error, queue_full} ->
-                    {asobi_error, ~"matchmaker.queue_full"}
+                    {asobi_error, ~"matchmaker.queue_full"};
+                {error, already_in_match} ->
+                    {asobi_error, ~"matchmaker.already_in_match"}
             end
     end.
 

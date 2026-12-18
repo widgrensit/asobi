@@ -232,6 +232,10 @@ it as an error would make the node's error rate track connection churn. A
 rising rate means players are abandoning the queue - look at wait times, not at
 the game.
 
+`dropped{reason=already_in_match}` counts tickets whose player took a seat in a
+match that has not started after queueing. It should stay near zero: a steady
+rate is a client queueing in a loop.
+
 Queue depth is the number worth watching, and in a cluster it is per-node -
 each node's matchmaker holds its own tickets, so a fleet-wide total is a sum
 across nodes, not a reading from one. See [Clustering](clustering.md).

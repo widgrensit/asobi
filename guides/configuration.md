@@ -897,11 +897,14 @@ Matches have a node-wide cap of their own:
 {match_max, 1000}            %% default 1000
 ```
 
-It bounds `match.find_or_create`, and answers `match_capacity_reached`. The
-matchmaker used to bound match creation implicitly - forming one took
-`match_size` queued tickets - and that bound disappears once a single player can
-create a match. There is no per-player match cap: matches carry no owner, unlike
-worlds.
+It bounds every route that starts a match. `match.find_or_create` answers
+`match_capacity_reached`. The matchmaker keeps a formed group queued until a
+slot frees or its tickets expire. The cap is checked, not reserved, so two
+routes that start a match at the same moment can pass it by one.
+
+There is no per-player match cap: matches carry no owner, unlike worlds. What
+stops one player holding many is narrower: a player seated in a match that has
+not started cannot queue for another (`matchmaker.already_in_match`).
 
 ## Join rate
 

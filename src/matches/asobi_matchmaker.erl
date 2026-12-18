@@ -7,6 +7,8 @@ spawns a match, and pushes `match.matched` to each player. A single
 """.
 -behaviour(gen_server).
 
+-include_lib("kernel/include/logger.hrl").
+
 -export([start_link/0, add/2, remove/2, get_ticket/1, get_ticket/2, get_queue_stats/0]).
 -export([known_mode/1, snapshot/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
@@ -44,11 +46,23 @@ spawns a match, and pushes `match.matched` to each player. A single
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
--spec add(binary(), map()) -> {ok, binary(), map()} | {error, queue_full}.
+-doc """
+Queue a player for a mode. `Params` takes `mode` and `properties`.
+
+Answers `{error, already_in_match}` for a player seated in a match that has
+not started. Queueing again would seat them in one more.
+
+A ticket for a match mode is dropped when its group forms if the player has no
+live session then, because nothing could remove them from the match. A caller
+whose participant gets its process only once the match exists, as a bot does,
+passes `presence => deferred` to be seated regardless.
+""".
+-spec add(binary(), map()) -> {ok, binary(), map()} | {error, queue_full | already_in_match}.
 add(PlayerId, Params) ->
     case gen_server:call(?MODULE, {add, PlayerId, Params}) of
         {ok, TicketId, Meta} when is_binary(TicketId), is_map(Meta) -> {ok, TicketId, Meta};
-        {error, queue_full} -> {error, queue_full}
+        {error, queue_full} -> {error, queue_full};
+        {error, already_in_match} -> {error, already_in_match}
     end.
 
 %% A mode must actually resolve to a game module - including the "default" a
@@ -290,23 +304,32 @@ handle_call({add, PlayerId, Params}, _From, #{tickets := Tickets} = State) when
         {ok, ExistingId} ->
             asobi_telemetry:matchmaker_deduped(PlayerId, Mode),
             {reply, {ok, ExistingId, queue_meta(Mode, true)}, State};
-        error when map_size(Tickets) >= MaxQueue ->
-            {reply, {error, queue_full}, State};
         error ->
-            TicketId = generate_id(),
-            Ticket = #{
-                id => TicketId,
-                player_id => PlayerId,
-                mode => Mode,
-                properties => maps:get(properties, Params, #{}),
-                submitted_at => erlang:system_time(millisecond),
-                status => pending,
-                attempts => 0
-            },
-            asobi_telemetry:matchmaker_queued(PlayerId, Mode),
-            {reply, {ok, TicketId, queue_meta(Mode, false)}, State#{
-                tickets => Tickets#{TicketId => Ticket}
-            }}
+            %% A player a waiting match already holds gets no ticket. Each one
+            %% would seat them in a further match that waits out its own
+            %% timeout, and nothing else limits a player to one match.
+            case {asobi_match_server:waiting_seat(PlayerId), map_size(Tickets) >= MaxQueue} of
+                {true, _} ->
+                    {reply, {error, already_in_match}, State};
+                {false, true} ->
+                    {reply, {error, queue_full}, State};
+                {false, false} ->
+                    TicketId = generate_id(),
+                    Ticket = #{
+                        id => TicketId,
+                        player_id => PlayerId,
+                        mode => Mode,
+                        properties => maps:get(properties, Params, #{}),
+                        presence => presence(Params),
+                        submitted_at => erlang:system_time(millisecond),
+                        status => pending,
+                        attempts => 0
+                    },
+                    asobi_telemetry:matchmaker_queued(PlayerId, Mode),
+                    {reply, {ok, TicketId, queue_meta(Mode, false)}, State#{
+                        tickets => Tickets#{TicketId => Ticket}
+                    }}
+            end
     end;
 handle_call({get_ticket, PlayerId, TicketId}, _From, #{tickets := Tickets} = State) when
     is_binary(PlayerId), is_binary(TicketId)
@@ -373,9 +396,10 @@ handle_cast(_Msg, State) ->
 handle_info(tick, #{tickets := Tickets, tick_interval := Interval, max_wait := MaxWait} = State) ->
     Now = erlang:system_time(millisecond),
     {Matched, Expired, Remaining} = process_tickets(Tickets, Now, MaxWait),
-    FailedGroups = spawn_matches(Matched),
+    {Seatable, Later} = one_group_per_player(Matched),
+    FailedGroups = spawn_matches(Seatable),
     notify_expired(Expired),
-    Remaining1 = requeue_failed(lists:flatten(FailedGroups), Remaining),
+    Remaining1 = requeue_failed(Later ++ lists:flatten(FailedGroups), Remaining),
     erlang:send_after(Interval, self(), tick),
     ok = publish(Remaining1),
     {noreply, State#{tickets => Remaining1}};
@@ -500,6 +524,26 @@ resolve_strategy(#{strategy := Strategy}) when is_atom(Strategy) ->
 resolve_strategy(_) ->
     asobi_matchmaker_fill.
 
+%% A player queued in several modes can be in several groups of one pass, and
+%% the seat the first of them gives is not visible until its join lands, which
+%% is after this pass. So a pass seats a player once. Their other groups go
+%% back in the queue untouched and meet the screen on the next pass.
+-spec one_group_per_player([[map()]]) -> {[[map()]], [map()]}.
+one_group_per_player(Groups) ->
+    one_group_per_player(Groups, #{}, [], []).
+
+one_group_per_player([], _Placed, Seatable, Later) ->
+    {lists:reverse(Seatable), Later};
+one_group_per_player([Group | Rest], Placed, Seatable, Later) ->
+    PlayerIds = player_ids(Group),
+    case [PlayerId || PlayerId <- PlayerIds, is_map_key(PlayerId, Placed)] of
+        [] ->
+            Placed1 = maps:merge(Placed, maps:from_keys(PlayerIds, true)),
+            one_group_per_player(Rest, Placed1, [Group | Seatable], Later);
+        [_ | _] ->
+            one_group_per_player(Rest, Placed, Seatable, Group ++ Later)
+    end.
+
 -spec spawn_matches([[map()]]) -> [[map()]].
 spawn_matches(Groups) ->
     spawn_matches(Groups, []).
@@ -507,15 +551,98 @@ spawn_matches(Groups) ->
 spawn_matches([], Failed) ->
     Failed;
 spawn_matches([Group | Rest], Failed) ->
-    PlayerIds = [maps:get(player_id, T) || T <- Group],
     [First | _] = Group,
     Mode = maps:get(mode, First),
     ModeConfig = asobi_game_modes:mode_config(Mode),
-    case maps:get(type, ModeConfig, match) of
-        world ->
-            spawn_world(Mode, ModeConfig, PlayerIds, Group, Rest, Failed);
-        match ->
-            spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed)
+    Type = maps:get(type, ModeConfig, match),
+    case seatable(Type, Mode, Group) of
+        Seatable when Seatable =:= Group ->
+            spawn_group(Type, Mode, ModeConfig, Group, Rest, Failed);
+        Seatable ->
+            spawn_matches(Rest, [Seatable | Failed])
+    end.
+
+spawn_group(world, Mode, ModeConfig, Group, Rest, Failed) ->
+    spawn_world(Mode, ModeConfig, player_ids(Group), Group, Rest, Failed);
+spawn_group(match, Mode, ModeConfig, Group, Rest, Failed) ->
+    %% At the cap the group waits for a slot with its tickets as they were.
+    %% They still expire at `max_wait`, so the wait is bounded.
+    case asobi_match_lobby:has_capacity() of
+        true ->
+            spawn_match(Mode, ModeConfig, player_ids(Group), Group, Rest, Failed);
+        false ->
+            ok = warn_at_capacity(Mode),
+            spawn_matches(Rest, [Group | Failed])
+    end.
+
+player_ids(Group) ->
+    [maps:get(player_id, T) || T <- Group].
+
+%% The tickets of a formed group that can take a seat now. One that cannot is
+%% dropped here, before anything is spawned, and the rest of the group goes
+%% back in the queue.
+-spec seatable(term(), binary(), [map()]) -> [map()].
+seatable(_Type, _Mode, []) ->
+    [];
+seatable(Type, Mode, [Ticket | Rest]) ->
+    case unseatable(Type, Ticket) of
+        false ->
+            [Ticket | seatable(Type, Mode, Rest)];
+        Reason ->
+            ok = drop(Mode, Ticket, Reason),
+            seatable(Type, Mode, Rest)
+    end.
+
+%% `already_in_match`: `add` refuses a held player, but cannot see a seat taken
+%% after it handed out the ticket.
+%%
+%% `no_live_session`: a match would seat this player with nothing monitoring
+%% them, so the seat could only end with the match. A world screens the same
+%% thing where it seats, in `join_if_present/3`.
+-spec unseatable(term(), map()) -> false | already_in_match | no_live_session.
+unseatable(Type, #{player_id := PlayerId} = Ticket) when is_binary(PlayerId) ->
+    case asobi_match_server:waiting_seat(PlayerId) of
+        true -> already_in_match;
+        false when Type =:= match -> absent(Ticket);
+        false -> false
+    end.
+
+-spec absent(map()) -> false | no_live_session.
+absent(#{presence := deferred}) ->
+    false;
+absent(#{player_id := PlayerId}) when is_binary(PlayerId) ->
+    case asobi_presence:get_status(PlayerId) of
+        online -> false;
+        offline -> no_live_session
+    end.
+
+-spec drop(binary(), map(), already_in_match | no_live_session) -> ok.
+drop(Mode, #{player_id := PlayerId}, already_in_match) when is_binary(PlayerId) ->
+    asobi_telemetry:matchmaker_dropped(Mode, already_in_match),
+    notify_matchmaker_failed([PlayerId], ~"already_in_match");
+drop(Mode, _Ticket, no_live_session) ->
+    asobi_telemetry:matchmaker_dropped(Mode, no_live_session).
+
+%% `deferred` is for a participant whose process is started once its match
+%% exists, which is how `m:asobi_bot_spawner` fills a queue. Only a caller
+%% inside the node can ask for it: the WebSocket and REST routes build their
+%% own params and never pass the key.
+-spec presence(map()) -> required | deferred.
+presence(#{presence := deferred}) -> deferred;
+presence(_Params) -> required.
+
+-spec warn_at_capacity(binary()) -> ok.
+warn_at_capacity(Mode) ->
+    case asobi_script_log_limiter:allow({?MODULE, match_capacity_reached}) of
+        {true, Suppressed} ->
+            ?LOG_WARNING(#{
+                event => matchmaker_match_capacity_reached,
+                mode => Mode,
+                suppressed_since_last => Suppressed
+            }),
+            ok;
+        false ->
+            ok
     end.
 
 spawn_match(Mode, ModeConfig, PlayerIds, Group, Rest, Failed) ->
@@ -675,9 +802,7 @@ seat_group([PlayerId | Rest], WorldPid, Mode, WorldId, Group, Seated) when is_bi
         PlayerId,
         {match_event, matched, #{match_id => WorldId, mode => Mode, player_ids => Group}}
     ),
-    seat_group(Rest, WorldPid, Mode, WorldId, Group, seated(JoinResult, Seated));
-seat_group([_ | Rest], WorldPid, Mode, WorldId, Group, Seated) ->
-    seat_group(Rest, WorldPid, Mode, WorldId, Group, Seated).
+    seat_group(Rest, WorldPid, Mode, WorldId, Group, seated(JoinResult, Seated)).
 
 -spec seated(term(), non_neg_integer()) -> non_neg_integer().
 seated(ok, Seated) -> Seated + 1;

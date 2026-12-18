@@ -147,9 +147,9 @@ from, so a bad value there, or from a caller of
 `{error, {bad_config, waiting_timeout}}`.
 
 A waiting match counts towards `match_max` for as long as it waits, so a long
-timeout on a mode that rarely fills holds those slots. `match_max` refuses
-`match.find_or_create` past the cap; it does not stop the matchmaker from
-spawning, so keep the timeout short on a mode the matchmaker fills.
+timeout on a mode that rarely fills holds those slots. A player seated in a
+waiting match cannot queue for another one, so the matchmaker holds at most
+one such slot per player.
 
 ## Persistent world as a hub
 
