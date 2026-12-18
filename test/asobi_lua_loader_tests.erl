@@ -127,8 +127,7 @@ killed_callback_reports_size() ->
     %% overruns its wall-clock or reduction budget takes instead. Which of the
     %% two fires first is a race at this deadline and does not matter here.
     %% `spin` keeps nothing, so the heap budget is not a third runner in that
-    %% race. `churn` was: it reaches this budget in 35-75 ms, about the
-    %% deadline, and the answer was then heap_exhausted.
+    %% race.
     _ = erlang:erase(),
     application:set_env(asobi, max_heap_words, 5_000_000),
     ?assertMatch(

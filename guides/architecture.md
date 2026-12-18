@@ -399,7 +399,7 @@ something an operator opens during an incident.
 
 ## Database and migrations
 
-Each node runs its own pgo pool through Kura. Migrations are Erlang modules in
+Each node runs its own minato pool through Kura. Migrations are Erlang modules in
 `src/migrations/` and run at application start, before the supervision tree,
 via `kura_migrator:migrate(asobi_repo)` (`src/asobi_app.erl:16-22`).
 

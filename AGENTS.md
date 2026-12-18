@@ -62,13 +62,15 @@ assumption about the driver, which is how #296 shipped.
 green. Run the full suite and fix any pre-existing failures before starting
 new work.
 
-CI (Taure/erlang-ci) additionally runs dependency audit; eqwalize/lint/mutate
-are not wired in this repo (eqwalize panics on OTP 29) - add them here if that
-changes.
+CI (Taure/erlang-ci) additionally runs dependency audit, `elp lint` and
+`elp eqwalize`. eqwalize
+is scoped to the modules a pull request touches, test modules included, so an
+old type error in a file you edit fails your pull request: run
+`elp eqwalize <module>` on each one. Mutation testing is not wired in CI.
 
 ## Conventions
 
-- **OTP 29.0.2**, rebar `3.27.0` (pinned in `.tool-versions`). `rebar3` only,
+- **OTP 29.0.2**, rebar `3.28.0` (pinned in `.tool-versions`). `rebar3` only,
   never raw `erl`.
 - `~"..."` sigil for binaries, never `<<"...">>`.
 - No `lists:foldl/foldr` - list comprehensions + `maps:from_list`, or explicit
@@ -147,6 +149,6 @@ Conventional commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`,
 and read current state before branching. No `Co-Authored-By` trailer and no
 "Generated with Claude" branding on any commit or PR. Every merge to `main`
 tags a release, so keep each PR coherent. CI is `Taure/erlang-ci` (audit, CT,
-dependency submission, summary) pinned to an exact SHA.
+dependency submission, summary) pinned to a release tag.
 </content>
 </invoke>
