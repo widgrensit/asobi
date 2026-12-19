@@ -4,12 +4,12 @@
 
 setup() ->
     {ok, _} = application:ensure_all_started(telemetry),
-    meck:new(asobi_presence, [non_strict, no_link]),
-    meck:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    asobi_mock:new(asobi_presence, [non_strict, no_link]),
+    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_presence),
+    asobi_mock:unload(asobi_presence),
     ok.
 
 join_isolation_test_() ->
@@ -20,7 +20,7 @@ join_isolation_test_() ->
     ]}.
 
 match_gone_before_fanout() ->
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     Dead = spawn(fun() -> ok end),
     ?wait_until(not is_process_alive(Dead), 250),
     ?assertEqual(
@@ -30,7 +30,7 @@ match_gone_before_fanout() ->
     ?assert(failed_notified(~"p2")).
 
 match_exits_mid_fanout() ->
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     Match = fake_match(fun
         (get_info) -> {reply, #{match_id => ~"match-1"}};
         ({join, ~"p2", _}) -> die;
@@ -43,7 +43,7 @@ match_exits_mid_fanout() ->
     %% What the fan-out owns is the `matched` event, so that is what is
     %% asserted here - a fake match never sends the other half.
     ?assert(
-        meck:called(asobi_presence, send, [
+        asobi_mock:called(asobi_presence, send, [
             ~"p1", {match_event, matched, '_'}
         ])
     ),
@@ -51,7 +51,7 @@ match_exits_mid_fanout() ->
     ?assert(failed_notified(~"p3")).
 
 live_match_notifies_all() ->
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     Match = fake_match(fun
         (get_info) -> {reply, #{match_id => ~"match-2"}};
         ({join, _, _}) -> {reply, ok}
@@ -61,12 +61,12 @@ live_match_notifies_all() ->
     %% What the fan-out owns is the `matched` event, so that is what is
     %% asserted here - a fake match never sends the other half.
     ?assert(
-        meck:called(asobi_presence, send, [
+        asobi_mock:called(asobi_presence, send, [
             ~"p1", {match_event, matched, '_'}
         ])
     ),
     ?assert(
-        meck:called(asobi_presence, send, [
+        asobi_mock:called(asobi_presence, send, [
             ~"p2", {match_event, matched, #{match_id => ~"match-2", players => [~"p1", ~"p2"]}}
         ])
     ),
@@ -74,7 +74,7 @@ live_match_notifies_all() ->
     exit(Match, kill).
 
 failed_notified(PlayerId) ->
-    meck:called(asobi_presence, send, [
+    asobi_mock:called(asobi_presence, send, [
         PlayerId, {match_event, matchmaker_failed, #{reason => ~"match_start_failed"}}
     ]).
 
@@ -112,16 +112,16 @@ with_world_server(Fun) ->
     %% for a function that does not exist, so a rename or an arity change would
     %% break join_if_present/3 in production while these tests stayed green
     %% against a stub of a function that is gone.
-    meck:new(asobi_world_server, [passthrough, no_link]),
+    asobi_mock:new(asobi_world_server, [passthrough, no_link]),
     Self = self(),
-    meck:expect(asobi_world_server, join_if_session, fun(_WorldPid, PlayerId) ->
+    asobi_mock:expect(asobi_world_server, join_if_session, fun(_WorldPid, PlayerId) ->
         Self ! {joined, PlayerId},
         ok
     end),
     try
         Fun()
     after
-        meck:unload(asobi_world_server)
+        asobi_mock:unload(asobi_world_server)
     end.
 
 joined(PlayerId) ->
@@ -131,7 +131,7 @@ joined(PlayerId) ->
     end.
 
 offline_player_not_seated() ->
-    meck:expect(asobi_presence, get_status, fun(_PlayerId) -> offline end),
+    asobi_mock:expect(asobi_presence, get_status, fun(_PlayerId) -> offline end),
     with_world_server(fun() ->
         ?assertEqual(
             offline,
@@ -141,7 +141,7 @@ offline_player_not_seated() ->
     end).
 
 offline_player_is_counted() ->
-    meck:expect(asobi_presence, get_status, fun(_PlayerId) -> offline end),
+    asobi_mock:expect(asobi_presence, get_status, fun(_PlayerId) -> offline end),
     Handler = ?FUNCTION_NAME,
     Self = self(),
     %% `[asobi, matchmaker, dropped]`, not `[asobi, error]`: disconnecting while
@@ -167,7 +167,7 @@ offline_player_is_counted() ->
     end.
 
 online_player_seated() ->
-    meck:expect(asobi_presence, get_status, fun(_PlayerId) -> online end),
+    asobi_mock:expect(asobi_presence, get_status, fun(_PlayerId) -> online end),
     with_world_server(fun() ->
         ?assertEqual(ok, asobi_matchmaker:join_if_present(self(), ~"live_p1", ~"m1")),
         ?assert(joined(~"live_p1"))
@@ -190,7 +190,7 @@ unoccupied_world_test_() ->
 %% `supervisor`. The mocked version asserted only that `terminate_child/2` was
 %% CALLED - it stayed green if the sup atom were wrong, if the sup were not
 %% running, or if the instance survived, which is every way this can actually
-%% break. `meck:unload(supervisor)` also hard-purges a kernel module the whole
+%% break. `asobi_mock:unload(supervisor)` also hard-purges a kernel module the whole
 %% eunit VM is using.
 ensure_pg() ->
     case whereis(nova_scope) of

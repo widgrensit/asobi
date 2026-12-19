@@ -24,17 +24,17 @@ export_test_() ->
     ]}.
 
 setup() ->
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {ok, player_row()} end),
-    meck:expect(asobi_repo, all, fun(#kura_query{from = Schema}) -> {ok, [row(Schema)]} end),
-    meck:new(asobi_extensions, [no_link, passthrough]),
-    meck:expect(asobi_extensions, resolve, fun() -> [] end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {ok, player_row()} end),
+    asobi_mock:expect(asobi_repo, all, fun(#kura_query{from = Schema}) -> {ok, [row(Schema)]} end),
+    asobi_mock:new(asobi_extensions, [no_link, passthrough]),
+    asobi_mock:expect(asobi_extensions, resolve, fun() -> [] end),
     ok.
 
 cleanup(_) ->
-    _ = [catch meck:unload(M) || M <- [asobi_fake_quests, asobi_fake_seasons]],
-    meck:unload(asobi_extensions),
-    meck:unload(asobi_repo),
+    _ = [catch asobi_mock:unload(M) || M <- [asobi_fake_quests, asobi_fake_seasons]],
+    asobi_mock:unload(asobi_extensions),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 %% Everything a projection could leak, on the two rows that carry one.
@@ -79,7 +79,7 @@ row(Schema) ->
     #{id => atom_to_binary(Schema), player_id => ?PLAYER}.
 
 missing_player() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {error, not_found} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {error, not_found} end),
     ?assertEqual({error, not_found}, asobi_player_export:run(?PLAYER)).
 
 %% Positive allowlists, never `maps:without/2`: `players` carries
@@ -99,7 +99,9 @@ covers_the_same_tables() ->
     {ok, Payload} = asobi_player_export:run(?PLAYER),
     Queried = lists:usort([
         Schema
-     || {_Pid, {asobi_repo, all, [#kura_query{from = Schema}]}, _R} <- meck:history(asobi_repo)
+     || {_Pid, {asobi_repo, all, [#kura_query{from = Schema}]}, _R} <- asobi_mock:history(
+            asobi_repo
+        )
     ]),
     ?assertEqual(
         lists:usort([
@@ -133,7 +135,7 @@ match_records_by_containment() ->
     [Wheres] = [
         W
      || {_Pid, {asobi_repo, all, [#kura_query{from = asobi_match_record, wheres = W}]}, _R} <-
-            meck:history(asobi_repo)
+            asobi_mock:history(asobi_repo)
     ],
     ?assertMatch([{fragment, ~"\"players\" @> ?::jsonb", [_]}], Wheres),
     [{fragment, _, [Json]}] = Wheres,
@@ -147,7 +149,7 @@ votes_by_key_existence() ->
     [Wheres] = [
         W
      || {_Pid, {asobi_repo, all, [#kura_query{from = asobi_vote, wheres = W}]}, _R} <-
-            meck:history(asobi_repo)
+            asobi_mock:history(asobi_repo)
     ],
     ?assertEqual([{fragment, ~"jsonb_exists(\"votes_cast\", ?)", [?PLAYER]}], Wheres).
 
@@ -171,7 +173,7 @@ votes_do_not_leak_other_voters() ->
 
 %% The projection applied to the same row for a player who never voted in it.
 asobi_player_export_probe(PlayerId) ->
-    meck:expect(asobi_repo, get, fun(asobi_player, _) -> {ok, player_row()} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, _) -> {ok, player_row()} end),
     {ok, #{votes := [Vote]}} = asobi_player_export:run(PlayerId),
     Vote.
 
@@ -179,7 +181,7 @@ asobi_player_export_probe(PlayerId) ->
 %% salt, key id, HMAC verifier - so exporting it whole would hand out the
 %% means to resume the session. Only `revoked` survives.
 guest_identity_metadata_is_projected() ->
-    meck:expect(asobi_repo, all, fun(#kura_query{from = Schema}) ->
+    asobi_mock:expect(asobi_repo, all, fun(#kura_query{from = Schema}) ->
         case Schema of
             asobi_player_identity -> {ok, [guest_identity_row()]};
             _ -> {ok, []}
@@ -211,12 +213,12 @@ guest_identity_row() ->
 %% a skipped callback is a visible marker in the artefact, never a silent
 %% absence.
 extensions_are_named_contributor_or_not() ->
-    meck:new(asobi_fake_quests, [non_strict, no_link]),
-    meck:expect(asobi_fake_quests, export_player, fun(?PLAYER) ->
+    asobi_mock:new(asobi_fake_quests, [non_strict, no_link]),
+    asobi_mock:expect(asobi_fake_quests, export_player, fun(?PLAYER) ->
         {ok, #{~"quest_progress" => [#{~"quest_id" => ~"q-1"}]}}
     end),
-    meck:new(asobi_fake_seasons, [non_strict, no_link]),
-    meck:expect(asobi_extensions, resolve, fun() ->
+    asobi_mock:new(asobi_fake_seasons, [non_strict, no_link]),
+    asobi_mock:expect(asobi_extensions, resolve, fun() ->
         [
             #{name => quests, module => asobi_fake_quests},
             #{name => seasons, module => asobi_fake_seasons}
@@ -235,9 +237,9 @@ extensions_are_named_contributor_or_not() ->
 %% exactly the silent incompleteness the marker exists to prevent, so no
 %% artefact is produced at all.
 a_failing_extension_fails_the_export() ->
-    meck:new(asobi_fake_quests, [non_strict, no_link]),
-    meck:expect(asobi_fake_quests, export_player, fun(?PLAYER) -> {error, db_down} end),
-    meck:expect(asobi_extensions, resolve, fun() ->
+    asobi_mock:new(asobi_fake_quests, [non_strict, no_link]),
+    asobi_mock:expect(asobi_fake_quests, export_player, fun(?PLAYER) -> {error, db_down} end),
+    asobi_mock:expect(asobi_extensions, resolve, fun() ->
         [#{name => quests, module => asobi_fake_quests}]
     end),
     ?assertEqual({error, {extension_export, quests, db_down}}, asobi_player_export:run(?PLAYER)).

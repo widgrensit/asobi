@@ -22,13 +22,13 @@ setup() ->
         {ok, _} -> ok;
         {error, {already_started, _}} -> ok
     end,
-    meck:new(asobi_zone_snapshotter, [no_link, non_strict]),
-    meck:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Snap) ->
+    asobi_mock:new(asobi_zone_snapshotter, [no_link, non_strict]),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Snap) ->
         ets:insert(?MODULE, {snapshot, Snap}),
         ok
     end),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
     case ets:whereis(?MODULE) of
         undefined -> ets:new(?MODULE, [named_table, public, set]);
         _ -> ets:delete_all_objects(?MODULE)
@@ -36,7 +36,7 @@ setup() ->
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_zone_snapshotter).
+    asobi_mock:unload(asobi_zone_snapshotter).
 
 zone_config(Sup) ->
     #{
@@ -89,10 +89,13 @@ snapshots_on_shutdown() ->
 
 clears_border_on_shutdown() ->
     {Sup, Zone} = start_supervised_zone(),
-    Tab = persistent_term:get({?MODULE, tab}),
+    Tab = border_tab(),
     asobi_zone:add_entity(Zone, ~"edge", #{type => ~"npc", x => 105.0, y => 150.0}),
     asobi_zone:tick(Zone, 1),
     _ = sys:get_state(Zone),
     ?assertMatch([_], asobi_zone_border:query_radius(Tab, {0, 1}, 5, {105.0, 150.0}, 50.0)),
     stop_sup(Sup, Zone),
     ?assertEqual([], asobi_zone_border:query_radius(Tab, {0, 1}, 5, {105.0, 150.0}, 50.0)).
+
+border_tab() ->
+    persistent_term:get({?MODULE, tab}).

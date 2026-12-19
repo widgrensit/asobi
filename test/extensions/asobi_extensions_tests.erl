@@ -84,13 +84,13 @@ emit_test_() ->
 
 emit_setup() ->
     asobi_extensions:reset(),
-    meck:new(asobi_presence, [passthrough, no_link]),
-    meck:expect(asobi_presence, send, fun(_PlayerId, _Message) -> ok end),
+    asobi_mock:new(asobi_presence, [passthrough, no_link]),
+    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Message) -> ok end),
     install(?QUESTS).
 
 emit_cleanup(_) ->
     asobi_fixture_app:uninstall(?QUESTS),
-    meck:unload(asobi_presence),
+    asobi_mock:unload(asobi_presence),
     asobi_extensions:reset(),
     ok.
 
@@ -98,7 +98,7 @@ emit_reaches_the_player_under_an_owned_domain() ->
     Data = #{~"quest_id" => ~"01j8", ~"reward" => 250},
     ?assertEqual(ok, asobi_extensions:emit(quests, ~"p1", ~"quests.completed", Data)),
     ?assert(
-        meck:called(
+        asobi_mock:called(
             asobi_presence, send, [~"p1", {extension_event, quests, ~"quests.completed", Data}]
         )
     ).
@@ -107,7 +107,7 @@ emit_under_an_unowned_domain_is_refused() ->
     %% quests owns the `quests` RPC prefix, not `social`.
     {error, Object} = asobi_extensions:emit(quests, ~"p1", ~"social.pinged", #{}),
     ?assertEqual(~"event.unowned_domain", code_of(Object)),
-    ?assertEqual(0, meck:num_calls(asobi_presence, send, ['_', '_'])).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_presence, send, ['_', '_'])).
 
 emit_with_a_malformed_event_is_refused() ->
     OwnedButTooLong = <<"quests.", (binary:copy(~"a", 58))/binary>>,
@@ -120,7 +120,7 @@ emit_with_a_malformed_event_is_refused() ->
         end
      || Name <- Names
     ],
-    ?assertEqual(0, meck:num_calls(asobi_presence, send, ['_', '_'])).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_presence, send, ['_', '_'])).
 
 %% A non-ASCII / invalid-UTF-8 byte in the name is rejected before it can reach
 %% json:encode/1 and crash every subscriber's socket. The domain is owned, so
@@ -128,7 +128,7 @@ emit_with_a_malformed_event_is_refused() ->
 emit_with_a_non_ascii_event_name_is_refused() ->
     {error, Object} = asobi_extensions:emit(quests, ~"p1", <<"quests.", 16#FF>>, #{}),
     ?assertEqual(~"event.invalid_name", code_of(Object)),
-    ?assertEqual(0, meck:num_calls(asobi_presence, send, ['_', '_'])).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_presence, send, ['_', '_'])).
 
 %% A pid (or any non-JSON term) in Data raises inside json:encode/1; emit/4
 %% catches it at the boundary and returns an error rather than crashing the
@@ -136,14 +136,14 @@ emit_with_a_non_ascii_event_name_is_refused() ->
 emit_with_non_encodable_data_is_refused() ->
     {error, Object} = asobi_extensions:emit(quests, ~"p1", ~"quests.completed", #{~"pid" => self()}),
     ?assertEqual(~"event.invalid_data", code_of(Object)),
-    ?assertEqual(0, meck:num_calls(asobi_presence, send, ['_', '_'])).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_presence, send, ['_', '_'])).
 
 %% One byte of data blob per the 64 KiB cap, plus the JSON overhead, is over it.
 emit_with_oversized_data_is_refused() ->
     Big = #{~"blob" => binary:copy(~"a", 65536)},
     {error, Object} = asobi_extensions:emit(quests, ~"p1", ~"quests.completed", Big),
     ?assertEqual(~"event.payload_too_large", code_of(Object)),
-    ?assertEqual(0, meck:num_calls(asobi_presence, send, ['_', '_'])).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_presence, send, ['_', '_'])).
 
 %% The `is_map(Data)` guard has no in-type value that fails it, so the non-map
 %% arguments travel through apply/3 - which eqwalizer does not arg-check - to

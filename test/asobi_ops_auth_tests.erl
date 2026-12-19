@@ -153,6 +153,7 @@ cloud_cleanup(Original) ->
 
 minted(Caps) -> minted(Caps, ?ENV_ID).
 
+-spec minted([asobi_ops_caps:class()], binary()) -> binary().
 minted(Caps, EnvId) ->
     Now = erlang:system_time(second),
     asobi_ops_token:sign(?SIGNING_SECRET, #{
@@ -205,12 +206,12 @@ the_operator_label_cannot_rename_a_minted_actor() ->
 setup() ->
     Original = application:get_env(asobi, ops_secret),
     application:set_env(asobi, ops_secret, ?SECRET),
-    meck:new(asobi_auth_cache, [passthrough]),
-    meck:expect(asobi_auth_cache, resolve_token, fun(_) -> {ok, #{id => ~"p1"}} end),
+    asobi_mock:new(asobi_auth_cache, [passthrough]),
+    asobi_mock:expect(asobi_auth_cache, resolve_token, fun(_) -> {ok, #{id => ~"p1"}} end),
     Original.
 
 cleanup(Original) ->
-    catch meck:unload(asobi_auth_cache),
+    catch asobi_mock:unload(asobi_auth_cache),
     case Original of
         {ok, Value} -> application:set_env(asobi, ops_secret, Value);
         undefined -> application:unset_env(asobi, ops_secret)
@@ -245,7 +246,7 @@ rejects_a_player_bearer_token() ->
 never_consults_the_player_token_cache() ->
     _ = asobi_ops_auth:verify(ops_req(~"a-live-player-token")),
     _ = asobi_ops_auth:verify(ops_req(?SECRET)),
-    ?assertEqual(0, meck:num_calls(asobi_auth_cache, resolve_token, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_auth_cache, resolve_token, '_')).
 
 rejects_a_wrong_secret() ->
     ?assertMatch({false, 403, _, _}, asobi_ops_auth:verify(ops_req(~"not-the-secret"))).

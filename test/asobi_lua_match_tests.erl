@@ -92,11 +92,11 @@ probe_vm_side_effects_test_() ->
     ]}.
 
 economy_mock_setup() ->
-    meck:new(asobi_economy, [no_link]),
-    meck:expect(asobi_economy, grant, fun(_, _, _, _) -> {ok, #{}} end).
+    asobi_mock:new(asobi_economy, [no_link]),
+    asobi_mock:expect(asobi_economy, grant, fun(_, _, _, _) -> {ok, #{}} end).
 
 economy_mock_cleanup(_) ->
-    meck:unload(asobi_economy).
+    asobi_mock:unload(asobi_economy).
 
 top_level_grant_fires_once() ->
     Path = temp_script(
@@ -126,7 +126,7 @@ top_level_grant_fires_once() ->
         {ok, _State} = asobi_lua_match:init(GameConfig),
         Phases = asobi_lua_match:phases(GameConfig),
         ?assertEqual(1, length(Phases)),
-        ?assertEqual(1, meck:num_calls(asobi_economy, grant, '_'))
+        ?assertEqual(1, asobi_mock:num_calls(asobi_economy, grant, '_'))
     after
         file:delete(Path)
     end.
@@ -315,7 +315,8 @@ vote_requested_ok() ->
         lists:sort([maps:get(id, O) || O <- Options]),
         "option ids must be reachable on the atom key the vote server matches"
     ),
-    ?assertEqual(~"Option A", maps:get(label, hd(Options))),
+    [#{label := FirstLabel} | _] = Options,
+    ?assertEqual(~"Option A", FirstLabel),
     %% A key the script did not write must not be invented.
     ?assertNot(maps:is_key(veto_enabled, VoteConfig)).
 
@@ -876,13 +877,13 @@ log_limiter_setup() ->
     OldPrimary = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => undefined, level => all}),
-    meck:new(seki, [no_link, passthrough]),
+    asobi_mock:new(seki, [no_link, passthrough]),
     OldPrimary.
 
 log_limiter_cleanup(OldPrimary) ->
     _ = logger:remove_handler(?MODULE),
     ok = logger:set_primary_config(OldPrimary),
-    meck:unload(seki).
+    asobi_mock:unload(seki).
 
 %% eunit runs each foreach test in its own process, so the receiving pid
 %% must be attached per-test, not captured in setup.
@@ -907,7 +908,7 @@ failing_tick_script() ->
 
 match_script_log_suppressed_on_deny() ->
     attach_log(),
-    meck:expect(seki, check, fun(asobi_script_log_limiter, _Key) -> {deny, 0} end),
+    asobi_mock:expect(seki, check, fun(asobi_script_log_limiter, _Key) -> {deny, 0} end),
     Path = temp_script(failing_tick_script()),
     try
         {ok, S0} = asobi_lua_match:init(#{lua_script => Path}),
@@ -917,7 +918,7 @@ match_script_log_suppressed_on_deny() ->
             {lua_match_log, error, _} -> error(unexpected_log_line_while_denied)
         after 50 -> ok
         end,
-        ?assertEqual(2, meck:num_calls(seki, check, [asobi_script_log_limiter, '_']))
+        ?assertEqual(2, asobi_mock:num_calls(seki, check, [asobi_script_log_limiter, '_']))
     after
         file:delete(Path)
     end.
@@ -925,7 +926,7 @@ match_script_log_suppressed_on_deny() ->
 match_script_log_allowed_key_shape() ->
     attach_log(),
     Path = temp_script(failing_tick_script()),
-    meck:expect(seki, check, fun
+    asobi_mock:expect(seki, check, fun
         (asobi_script_log_limiter, {S, tick}) when S =:= Path -> {allow, 1};
         (asobi_script_log_limiter, Other) -> error({unexpected_key, Other})
     end),

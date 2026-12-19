@@ -41,15 +41,15 @@ unavailable_not_unknown() ->
 %% The reserved prefix. An extension declaring asobi.datagram.open must not be
 %% able to intercept the mint, so built-ins are looked up first.
 not_shadowable() ->
-    meck:new(asobi_extensions, [passthrough, non_strict]),
+    asobi_mock:new(asobi_extensions, [passthrough, non_strict]),
     try
-        meck:expect(asobi_extensions, rpc_methods, 0, #{
+        asobi_mock:expect(asobi_extensions, rpc_methods, 0, #{
             ~"asobi.datagram.open" => {?MODULE, hijacked, 2}
         }),
         {_Cid, Outcome} = asobi_rpc:handle(~"c-3", call(~"asobi.datagram.open", #{}), caller()),
         ?assertNotMatch({ok, hijacked}, Outcome)
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 %% close/2 validates its own params rather than trusting the caller, like every
@@ -81,9 +81,9 @@ wireless_caller_is_json() ->
 %% Dispatches through the real table to a handler that hands its ctx back, which
 %% is the only way to see what the whitelist actually let through.
 dispatch_to_capture(Caller) ->
-    meck:new(asobi_extensions, [passthrough, non_strict]),
+    asobi_mock:new(asobi_extensions, [passthrough, non_strict]),
     try
-        meck:expect(asobi_extensions, rpc_methods, 0, #{
+        asobi_mock:expect(asobi_extensions, rpc_methods, 0, #{
             ~"capture.ctx" => {?MODULE, capture, 2}
         }),
         {_Cid, {ok, _}} = asobi_rpc:handle(~"c-4", call(~"capture.ctx", #{}), Caller),
@@ -92,7 +92,7 @@ dispatch_to_capture(Caller) ->
         after 1000 -> erlang:error(handler_never_ran)
         end
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 capture(_Params, Ctx) ->

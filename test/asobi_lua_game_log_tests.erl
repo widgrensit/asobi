@@ -29,8 +29,8 @@ setup() ->
     OldPrimary = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => undefined, level => all}),
-    meck:new(seki, [no_link, passthrough]),
-    meck:expect(seki, check, fun(_, _) -> {allow, 1} end),
+    asobi_mock:new(seki, [no_link, passthrough]),
+    asobi_mock:expect(seki, check, fun(_, _) -> {allow, 1} end),
     OldPrimary.
 
 %% eunit runs each foreach test in its own process, so the receiving pid
@@ -41,7 +41,7 @@ attach() ->
 cleanup(OldPrimary) ->
     _ = logger:remove_handler(?MODULE),
     ok = logger:set_primary_config(OldPrimary),
-    meck:unload(seki).
+    asobi_mock:unload(seki).
 
 log(#{level := Level, msg := {report, Report}}, #{config := Pid}) ->
     Pid ! {game_log, Level, Report};
@@ -138,16 +138,16 @@ meta_truncated() ->
     ?assertEqual(#{~"_truncated" => true}, maps:get(meta, Report)).
 
 per_key_denied() ->
-    meck:expect(seki, check, fun
+    asobi_mock:expect(seki, check, fun
         (asobi_lua_log_limiter, _) -> {deny, 0};
         (asobi_lua_log_global_limiter, _) -> error(should_not_be_spent)
     end),
     St = install_api(),
     {ok, [false | _], _} = eval("return game.log('info', 'dropped')", St),
-    ?assertEqual(1, meck:num_calls(seki, check, [asobi_lua_log_limiter, '_'])).
+    ?assertEqual(1, asobi_mock:num_calls(seki, check, [asobi_lua_log_limiter, '_'])).
 
 global_denied() ->
-    meck:expect(seki, check, fun
+    asobi_mock:expect(seki, check, fun
         (asobi_lua_log_limiter, _) -> {allow, 1};
         (asobi_lua_log_global_limiter, _) -> {deny, 0}
     end),
@@ -155,14 +155,14 @@ global_denied() ->
     {ok, [false | _], _} = eval("return game.log('info', 'dropped')", St).
 
 no_limiter_fails_closed() ->
-    meck:expect(seki, check, fun(_, _) -> error(limiter_not_registered) end),
+    asobi_mock:expect(seki, check, fun(_, _) -> error(limiter_not_registered) end),
     St = install_api(),
     {ok, [false | _], _} = eval("return game.log('info', 'nowhere to go')", St).
 
 zone_keyed_on_pid() ->
     attach(),
     Self = self(),
-    meck:expect(seki, check, fun
+    asobi_mock:expect(seki, check, fun
         (asobi_lua_log_limiter, Key) when Key =:= Self -> {allow, 1};
         (asobi_lua_log_global_limiter, _) -> {allow, 1};
         (asobi_lua_log_limiter, Other) -> error({wrong_key, Other})

@@ -24,12 +24,12 @@ audit_test_() ->
     ]}.
 
 setup() ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    catch meck:unload(asobi_repo),
+    catch asobi_mock:unload(asobi_repo),
     ok.
 
 actor() ->
@@ -43,14 +43,16 @@ actor() ->
 
 %% The changes map of the single changeset the call handed to the repo.
 row() ->
-    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = meck:history(asobi_repo),
+    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = asobi_mock:history(
+        asobi_repo
+    ),
     Changes.
 
 record(Outcome) ->
     record(actor(), undefined, Outcome).
 
 record(Actor, Target, Outcome) ->
-    meck:reset(asobi_repo),
+    asobi_mock:reset(asobi_repo),
     ok = asobi_ops_audit:record(Actor, ~"notifications.broadcast", Target, Outcome),
     row().
 
@@ -136,7 +138,7 @@ absent_target_writes_no_target_columns() ->
     ?assertNot(maps:is_key(target_id, Row)).
 
 mutation_records_the_operations_own_outcome() ->
-    meck:reset(asobi_repo),
+    asobi_mock:reset(asobi_repo),
     Outcome = {ok, [~"p1"], [{~"p2", db_down}]},
     ?assertEqual(
         Outcome,
@@ -147,7 +149,7 @@ mutation_records_the_operations_own_outcome() ->
     ?assertEqual(~"partial", maps:get(outcome, row())).
 
 crashing_mutation_is_audited_and_re_raised() ->
-    meck:reset(asobi_repo),
+    asobi_mock:reset(asobi_repo),
     ?assertError(
         badarg,
         asobi_ops_audit:mutation(actor(), ~"notifications.broadcast", undefined, fun() ->
@@ -161,7 +163,7 @@ crashing_mutation_is_audited_and_re_raised() ->
 %% The mutation already happened. Refusing the caller cannot undo it and only
 %% invites a retry that applies it twice.
 failed_audit_write_does_not_fail_the_operation() ->
-    meck:expect(asobi_repo, insert, fun(_CS) -> {error, connection_closed} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {error, connection_closed} end),
     try
         Outcome = {ok, [~"p1"], []},
         ?assertEqual(
@@ -171,13 +173,13 @@ failed_audit_write_does_not_fail_the_operation() ->
             end)
         )
     after
-        meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end)
+        asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end)
     end.
 
 %% Same policy, harsher failure: the audit path must not be able to turn a
 %% completed mutation into a crash the caller retries.
 crashing_audit_write_does_not_fail_the_operation() ->
-    meck:expect(asobi_repo, insert, fun(_CS) -> erlang:error(pool_gone) end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> erlang:error(pool_gone) end),
     try
         Outcome = {ok, [~"p1"], []},
         ?assertEqual(
@@ -187,7 +189,7 @@ crashing_audit_write_does_not_fail_the_operation() ->
             end)
         )
     after
-        meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end)
+        asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end)
     end.
 
 failure_details_are_bounded() ->

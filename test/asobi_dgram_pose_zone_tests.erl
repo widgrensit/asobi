@@ -45,15 +45,15 @@ setup() ->
     %% different process from the test body, so a mock that messaged `self()`
     %% here would deliver every pose to a process nothing ever reads.
     ensure_table(asobi_pose_capture, [named_table, public, ordered_set]),
-    meck:new(asobi_dgram_link_client, [non_strict]),
-    meck:expect(asobi_dgram_link_client, pose, fun(Body, ConnIds) ->
+    asobi_mock:new(asobi_dgram_link_client, [non_strict]),
+    asobi_mock:expect(asobi_dgram_link_client, pose, fun(Body, ConnIds) ->
         ets:insert(asobi_pose_capture, {erlang:unique_integer([monotonic]), Body, ConnIds}),
         ok
     end),
     Prev.
 
 cleanup(Prev) ->
-    meck:unload(asobi_dgram_link_client),
+    asobi_mock:unload(asobi_dgram_link_client),
     %% The mirror is a named table the real mint creates for itself at boot, so a
     %% stand-in left behind here makes any later test that starts a mint crash on
     %% `already_exists`.

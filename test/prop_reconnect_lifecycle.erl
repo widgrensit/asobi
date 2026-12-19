@@ -68,22 +68,22 @@ setup() ->
             ets:delete_all_objects(asobi_player_worlds)
     end,
     %% `no_link` mocks outlive the process that created them, so one left
-    %% behind by an earlier module makes this meck:new/2 raise
+    %% behind by an earlier module makes this asobi_mock:new/2 raise
     %% `already_started` - a fixture that fails in milliseconds, which eunit
     %% reports as a cancelled group with nothing named. Clear first.
     unload_stale([asobi_repo, asobi_presence]),
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    meck:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
-    meck:new(asobi_presence, [non_strict, no_link]),
-    meck:expect(asobi_presence, send, fun(_, _) -> ok end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    asobi_mock:new(asobi_presence, [non_strict, no_link]),
+    asobi_mock:expect(asobi_presence, send, fun(_, _) -> ok end),
     start_world().
 
 cleanup(#{instance_pid := InstancePid}) ->
     catch exit(InstancePid, shutdown),
     ?wait_until(not is_process_alive(InstancePid)),
-    catch meck:unload(asobi_presence),
-    catch meck:unload(asobi_repo),
+    catch asobi_mock:unload(asobi_presence),
+    catch asobi_mock:unload(asobi_repo),
     ok.
 
 %% --- Property ---
@@ -252,7 +252,7 @@ narrow_list(L) when is_list(L) -> L.
 unload_stale(Modules) ->
     [
         try
-            meck:unload(M)
+            asobi_mock:unload(M)
         catch
             _:_ -> ok
         end

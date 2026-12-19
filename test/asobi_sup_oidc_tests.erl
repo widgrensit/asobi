@@ -9,12 +9,12 @@
 %% discovery-fetch network I/O at boot.
 
 setup() ->
-    meck:new(nova_auth_oidc, [passthrough, non_strict]),
-    meck:expect(nova_auth_oidc, ensure_providers, fun(_Mod) -> ok end),
+    asobi_mock:new(nova_auth_oidc, [passthrough, non_strict]),
+    asobi_mock:expect(nova_auth_oidc, ensure_providers, fun(_Mod) -> ok end),
     ok.
 
 cleanup(_) ->
-    meck:unload(nova_auth_oidc),
+    asobi_mock:unload(nova_auth_oidc),
     application:unset_env(asobi, oidc_providers).
 
 ensure_oidc_providers_test_() ->
@@ -31,19 +31,19 @@ ensure_oidc_providers_test_() ->
 no_providers_skips_ensure() ->
     application:unset_env(asobi, oidc_providers),
     asobi_sup:ensure_oidc_providers(),
-    ?assertEqual(0, meck:num_calls(nova_auth_oidc, ensure_providers, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(nova_auth_oidc, ensure_providers, '_')).
 
 empty_providers_skips_ensure() ->
     application:set_env(asobi, oidc_providers, #{}),
     asobi_sup:ensure_oidc_providers(),
-    ?assertEqual(0, meck:num_calls(nova_auth_oidc, ensure_providers, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(nova_auth_oidc, ensure_providers, '_')).
 
 configured_provider_calls_ensure() ->
     application:set_env(asobi, oidc_providers, #{
         authentik => #{issuer => ~"https://auth.example.com"}
     }),
     asobi_sup:ensure_oidc_providers(),
-    ?assertEqual(1, meck:num_calls(nova_auth_oidc, ensure_providers, [asobi_oidc_config])).
+    ?assertEqual(1, asobi_mock:num_calls(nova_auth_oidc, ensure_providers, [asobi_oidc_config])).
 
 always_returns_ignore() ->
     application:unset_env(asobi, oidc_providers),

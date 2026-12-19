@@ -48,10 +48,10 @@ recovery_test_() ->
     ]}.
 
 reap_snapshots_full_state() ->
-    meck:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
     Self = self(),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
         Self ! {snapshot, Data},
         ok
     end),
@@ -76,7 +76,7 @@ reap_snapshots_full_state() ->
             ?assert(false)
         end
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 cold_start_restores() ->
@@ -92,8 +92,8 @@ cold_start_restores() ->
         entity_timers => timer_state(),
         tick => 42
     },
-    meck:new(asobi_zone_snapshotter, [passthrough]),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {ok, Snapshot} end),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {ok, Snapshot} end),
     try
         Pid = start_zone(#{persistence => true, spawn_templates => Templates}),
         State = gen_server_state(Pid),
@@ -108,14 +108,14 @@ cold_start_restores() ->
         ?assertEqual(1, asobi_entity_timer:active_count(maps:get(entity_timers, State))),
         gen_server:stop(Pid)
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 cold_start_load_error_suppresses_persistence() ->
-    meck:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
     Self = self(),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, db_down} end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, db_down} end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
         Self ! {snapshot, Data},
         ok
     end),
@@ -137,13 +137,13 @@ cold_start_load_error_suppresses_persistence() ->
             ok
         end
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 non_persistent_no_snapshot() ->
-    meck:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
     Self = self(),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
         Self ! {snapshot, Data},
         ok
     end),
@@ -162,7 +162,7 @@ non_persistent_no_snapshot() ->
             ok
         end
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 goblin_templates() ->

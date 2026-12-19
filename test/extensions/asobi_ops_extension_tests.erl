@@ -46,18 +46,18 @@ extension_audit_row_test_() ->
     ]}.
 
 setup() ->
-    meck:new(asobi_ops_audit, [passthrough, no_link]),
-    meck:expect(asobi_ops_audit, mutation, fun(_Actor, Action, Target, Fun) ->
+    asobi_mock:new(asobi_ops_audit, [passthrough, no_link]),
+    asobi_mock:expect(asobi_ops_audit, mutation, fun(_Actor, Action, Target, Fun) ->
         persistent_term:put({?MODULE, audited}, {Action, Target}),
         Fun()
     end),
     install().
 
 setup_rows() ->
-    meck:new(asobi_repo, [passthrough, no_link]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:new(asobi_repo, [passthrough, no_link]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok = install(),
-    meck:reset(asobi_repo),
+    asobi_mock:reset(asobi_repo),
     ok.
 
 install() ->
@@ -69,12 +69,12 @@ install() ->
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_ops_audit),
+    asobi_mock:unload(asobi_ops_audit),
     _ = persistent_term:erase({?MODULE, audited}),
     uninstall().
 
 cleanup_rows(_) ->
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_repo),
     uninstall().
 
 uninstall() ->
@@ -187,12 +187,12 @@ an_off_contract_return_writes_an_error_row() ->
 %% The route table compiles before migrations run, so an action is reachable
 %% before its tables exist.
 nothing_is_served_before_migrations() ->
-    meck:new(asobi_readiness, [passthrough, no_link]),
-    meck:expect(asobi_readiness, guard, fun() -> {error, asobi_error:object(~"not_ready")} end),
+    asobi_mock:new(asobi_readiness, [passthrough, no_link]),
+    asobi_mock:expect(asobi_readiness, guard, fun() -> {error, asobi_error:object(~"not_ready")} end),
     try
         ?assertEqual({asobi_error, ~"not_ready"}, post(~"quests", ~"define", #{~"key" => ~"d"}))
     after
-        meck:unload(asobi_readiness)
+        asobi_mock:unload(asobi_readiness)
     end.
 
 %% --- Helpers ---
@@ -201,7 +201,9 @@ post(Extension, Action, Params) ->
     asobi_ops_extension:handle(req(Extension, Action, #{json => Params})).
 
 row() ->
-    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = meck:history(asobi_repo),
+    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = asobi_mock:history(
+        asobi_repo
+    ),
     Changes.
 
 get(Extension, Action, Qs) ->
@@ -219,12 +221,12 @@ req(Extension, Action, Extra) ->
 %% Re-point the declared action at another fixture function, so the handler
 %% contract is exercised through the same dispatch a real call takes.
 dispatch_mfa(Function) ->
-    meck:new(asobi_extensions, [passthrough, no_link]),
-    meck:expect(asobi_extensions, ops_action, fun(_Extension, _Action) ->
+    asobi_mock:new(asobi_extensions, [passthrough, no_link]),
+    asobi_mock:expect(asobi_extensions, ops_action, fun(_Extension, _Action) ->
         #{method => post, mfa => {asobi_fixture_quests_ops, Function, 2}, class => config}
     end),
     try
         post(~"quests", ~"define", #{})
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
