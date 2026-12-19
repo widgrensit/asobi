@@ -39,20 +39,20 @@ erase_test_() ->
 setup() ->
     asobi_extensions:reset(),
     asobi_fixture_erase:reset(),
-    meck:new(asobi_repo, [no_link]),
-    meck:new(asobi_ops_audit, [no_link, passthrough]),
-    meck:new(asobi_auth_cache, [no_link]),
-    meck:expect(asobi_auth_cache, revoke_player, fun(_PlayerId) -> ok end),
-    meck:expect(asobi_ops_audit, record_strict, fun(_A, _Act, _T, _O) -> ok end),
-    meck:expect(asobi_ops_audit, record, fun(_A, _Act, _T, _O) -> ok end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:new(asobi_ops_audit, [no_link, passthrough]),
+    asobi_mock:new(asobi_auth_cache, [no_link]),
+    asobi_mock:expect(asobi_auth_cache, revoke_player, fun(_PlayerId) -> ok end),
+    asobi_mock:expect(asobi_ops_audit, record_strict, fun(_A, _Act, _T, _O) -> ok end),
+    asobi_mock:expect(asobi_ops_audit, record, fun(_A, _Act, _T, _O) -> ok end),
     expect_player_present(),
     ok.
 
 cleanup(_) ->
     _ = asobi_fixture_app:uninstall(?QUESTS),
-    meck:unload(asobi_auth_cache),
-    meck:unload(asobi_ops_audit),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_auth_cache),
+    asobi_mock:unload(asobi_ops_audit),
+    asobi_mock:unload(asobi_repo),
     asobi_fixture_erase:reset(),
     asobi_extensions:reset(),
     ok.
@@ -61,13 +61,13 @@ cleanup(_) ->
 %% are the thing under test rather than something a live driver would have to
 %% be present to exercise.
 expect_player_present() ->
-    meck:expect(asobi_repo, transaction, fun(Fun) -> Fun() end),
-    meck:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) ->
+    asobi_mock:expect(asobi_repo, transaction, fun(Fun) -> Fun() end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) ->
         {ok, #{id => ?PLAYER, username => ~"kaito"}}
     end),
-    meck:expect(asobi_repo, update_all, fun(_Q, _Updates) -> {ok, 1} end),
-    meck:expect(asobi_repo, delete_all, fun(_Q) -> {ok, 1} end),
-    meck:expect(asobi_repo, delete, fun(asobi_player, _Player) -> {ok, #{}} end).
+    asobi_mock:expect(asobi_repo, update_all, fun(_Q, _Updates) -> {ok, 1} end),
+    asobi_mock:expect(asobi_repo, delete_all, fun(_Q) -> {ok, 1} end),
+    asobi_mock:expect(asobi_repo, delete, fun(asobi_player, _Player) -> {ok, #{}} end).
 
 install_quests() ->
     ok = asobi_fixture_app:install(?QUESTS, asobi_fixture_quests_extension, []).
@@ -85,7 +85,7 @@ actor(Caps) ->
 written() ->
     [
         schema_of(Args)
-     || {_Pid, {asobi_repo, F, Args}, _Result} <- meck:history(asobi_repo),
+     || {_Pid, {asobi_repo, F, Args}, _Result} <- asobi_mock:history(asobi_repo),
         lists:member(F, [update_all, delete_all, delete])
     ].
 
@@ -140,7 +140,7 @@ severs_rather_than_deletes() ->
     ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER)),
     Severed = [
         {schema_of(Args), Updates}
-     || {_Pid, {asobi_repo, update_all, [_Q, Updates] = Args}, _R} <- meck:history(asobi_repo)
+     || {_Pid, {asobi_repo, update_all, [_Q, Updates] = Args}, _R} <- asobi_mock:history(asobi_repo)
     ],
     ?assertEqual(
         [
@@ -160,7 +160,7 @@ friendships_use_both_columns() ->
     [Wheres] = [
         W
      || {_Pid, {asobi_repo, delete_all, [#kura_query{from = asobi_friendship, wheres = W}]}, _R} <-
-            meck:history(asobi_repo)
+            asobi_mock:history(asobi_repo)
     ],
     ?assertEqual([{'or', [{player_id, ?PLAYER}, {friend_id, ?PLAYER}]}], Wheres).
 
@@ -172,14 +172,14 @@ audit_is_in_the_transaction() ->
     ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER, Actor)),
     ?assertEqual(
         1,
-        meck:num_calls(
+        asobi_mock:num_calls(
             asobi_ops_audit, record_strict, [Actor, ~"players.erase", {~"player", ?PLAYER}, '_']
         )
     ),
-    ?assertEqual(0, meck:num_calls(asobi_ops_audit, record, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_ops_audit, record, '_')).
 
 failed_audit_rolls_back() ->
-    meck:expect(asobi_ops_audit, record_strict, fun(_A, _Act, _T, _O) ->
+    asobi_mock:expect(asobi_ops_audit, record_strict, fun(_A, _Act, _T, _O) ->
         {error, disk_is_full}
     end),
     ?assertMatch({error, {error, {badmatch, _}}}, asobi_player_erase:run(?PLAYER)),
@@ -198,7 +198,7 @@ a_refusal_is_audited() ->
     {error, forbidden} = asobi_player_erase:run(?PLAYER, Actor),
     ?assertEqual(
         1,
-        meck:num_calls(asobi_ops_audit, record, [
+        asobi_mock:num_calls(asobi_ops_audit, record, [
             Actor, ~"players.erase", {~"player", ?PLAYER}, {error, forbidden}
         ])
     ).
@@ -210,13 +210,13 @@ shell_needs_no_capability() ->
     ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER)),
     [{_Pid, {asobi_ops_audit, record_strict, [Actor | _]}, _R}] = [
         Call
-     || {_P, {asobi_ops_audit, record_strict, _}, _} = Call <- meck:history(asobi_ops_audit)
+     || {_P, {asobi_ops_audit, record_strict, _}, _} = Call <- asobi_mock:history(asobi_ops_audit)
     ],
     ?assertEqual(shell, maps:get(source, Actor)),
     ?assertEqual(false, maps:get(attested, Actor)).
 
 missing_player_is_not_found() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {error, not_found} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {error, not_found} end),
     ?assertEqual({error, not_found}, asobi_player_erase:run(?PLAYER)),
     ?assertEqual([], written()).
 
@@ -226,7 +226,7 @@ missing_player_is_not_found() ->
 %% delete, when the node only failed to find out - and 404 is the one answer
 %% that makes them stop asking.
 failed_lookup_is_not_not_found() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {error, connection_closed} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) -> {error, connection_closed} end),
     ?assertEqual({error, {lookup_failed, connection_closed}}, asobi_player_erase:run(?PLAYER)),
     ?assertEqual([], written()).
 
@@ -236,7 +236,7 @@ failed_lookup_is_not_not_found() ->
 %% commits the children, and leaves the `players` row standing - a half-erased
 %% player reporting success, with an audit row saying it was erased.
 failed_final_lookup_rolls_back() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) ->
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?PLAYER) ->
         case get(seen_first_get) of
             undefined ->
                 put(seen_first_get, true),
@@ -251,7 +251,7 @@ failed_final_lookup_rolls_back() ->
     ),
     %% The raise is what rolls the issued child deletes back; committing them
     %% is the outcome this test exists to forbid.
-    ?assertEqual(0, meck:num_calls(asobi_repo, delete, [asobi_player, '_'])).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, delete, [asobi_player, '_'])).
 
 %% --- orphan_blocker/1: pure classification, no database ---
 %%
@@ -354,7 +354,7 @@ forms(Module) ->
 %% that no longer exists.
 revokes_after_commit() ->
     ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER)),
-    ?assertEqual(1, meck:num_calls(asobi_auth_cache, revoke_player, [?PLAYER])).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_auth_cache, revoke_player, [?PLAYER])).
 
 %% Deleting the `leaderboard_entries` rows is not enough: a running board serves
 %% reads from ETS and only hydrates at init, so it keeps the erased player until
@@ -363,20 +363,20 @@ revokes_after_commit() ->
 %% `asobi_leaderboard_persistence_tests`; what this pins is that erasure calls
 %% it at all, and after the commit rather than inside the transaction.
 evicts_leaderboards() ->
-    meck:new(asobi_leaderboard_server, [no_link, passthrough]),
-    meck:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) -> ok end),
+    asobi_mock:new(asobi_leaderboard_server, [no_link, passthrough]),
+    asobi_mock:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) -> ok end),
     try
         ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER)),
-        ?assertEqual(1, meck:num_calls(asobi_leaderboard_server, evict_player, [?PLAYER])),
+        ?assertEqual(1, asobi_mock:num_calls(asobi_leaderboard_server, evict_player, [?PLAYER])),
         %% After the commit: the player row is already deleted by the time the
         %% board is told. An eviction inside the transaction would be a lie if
         %% the transaction then rolled back, and ETS cannot roll back.
         ?assert(
-            meck:called(asobi_repo, delete, [asobi_player, '_']) andalso
-                meck:called(asobi_leaderboard_server, evict_player, [?PLAYER])
+            asobi_mock:called(asobi_repo, delete, [asobi_player, '_']) andalso
+                asobi_mock:called(asobi_leaderboard_server, evict_player, [?PLAYER])
         )
     after
-        meck:unload(asobi_leaderboard_server)
+        asobi_mock:unload(asobi_leaderboard_server)
     end.
 
 %% --- The post-erase hook seam ---
@@ -391,17 +391,19 @@ evicts_leaderboards() ->
 %% dropped, never turned into a failure. The kernel teardown that shares
 %% `after_commit/1` is untouched by it.
 a_raising_hook_is_swallowed() ->
-    meck:new(asobi_presence, [no_link]),
-    meck:expect(asobi_presence, disconnect, fun(_PlayerId, _Reason) -> ok end),
-    meck:new(asobi_leaderboard_server, [no_link, passthrough]),
-    meck:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) -> error(board_is_wedged) end),
+    asobi_mock:new(asobi_presence, [no_link]),
+    asobi_mock:expect(asobi_presence, disconnect, fun(_PlayerId, _Reason) -> ok end),
+    asobi_mock:new(asobi_leaderboard_server, [no_link, passthrough]),
+    asobi_mock:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) ->
+        error(board_is_wedged)
+    end),
     try
         ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER)),
-        ?assertEqual(1, meck:num_calls(asobi_leaderboard_server, evict_player, [?PLAYER])),
-        ?assertEqual(1, meck:num_calls(asobi_auth_cache, revoke_player, [?PLAYER]))
+        ?assertEqual(1, asobi_mock:num_calls(asobi_leaderboard_server, evict_player, [?PLAYER])),
+        ?assertEqual(1, asobi_mock:num_calls(asobi_auth_cache, revoke_player, [?PLAYER]))
     after
-        meck:unload(asobi_leaderboard_server),
-        meck:unload(asobi_presence)
+        asobi_mock:unload(asobi_leaderboard_server),
+        asobi_mock:unload(asobi_presence)
     end.
 
 %% Isolation, proved from the front: the first step `after_commit/1` runs -
@@ -410,18 +412,18 @@ a_raising_hook_is_swallowed() ->
 %% subsystem's failure blocking another's cleanup is exactly what the per-step
 %% guard exists to forbid.
 a_raising_step_isolates() ->
-    meck:expect(asobi_auth_cache, revoke_player, fun(_PlayerId) -> error(cache_is_down) end),
-    meck:new(asobi_presence, [no_link]),
-    meck:expect(asobi_presence, disconnect, fun(_PlayerId, _Reason) -> ok end),
-    meck:new(asobi_leaderboard_server, [no_link, passthrough]),
-    meck:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) -> ok end),
+    asobi_mock:expect(asobi_auth_cache, revoke_player, fun(_PlayerId) -> error(cache_is_down) end),
+    asobi_mock:new(asobi_presence, [no_link]),
+    asobi_mock:expect(asobi_presence, disconnect, fun(_PlayerId, _Reason) -> ok end),
+    asobi_mock:new(asobi_leaderboard_server, [no_link, passthrough]),
+    asobi_mock:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) -> ok end),
     try
         ?assertMatch({ok, _}, asobi_player_erase:run(?PLAYER)),
-        ?assertEqual(1, meck:num_calls(asobi_presence, disconnect, [?PLAYER, ~"erased"])),
-        ?assertEqual(1, meck:num_calls(asobi_leaderboard_server, evict_player, [?PLAYER]))
+        ?assertEqual(1, asobi_mock:num_calls(asobi_presence, disconnect, [?PLAYER, ~"erased"])),
+        ?assertEqual(1, asobi_mock:num_calls(asobi_leaderboard_server, evict_player, [?PLAYER]))
     after
-        meck:unload(asobi_leaderboard_server),
-        meck:unload(asobi_presence)
+        asobi_mock:unload(asobi_leaderboard_server),
+        asobi_mock:unload(asobi_presence)
     end.
 
 %% Kernel teardown (auth cache, then session), then the subsystem hooks in
@@ -429,17 +431,17 @@ a_raising_step_isolates() ->
 %% the sequence itself is asserted, not just the registry's contents.
 post_commit_order_is_fixed() ->
     Tester = self(),
-    meck:expect(asobi_auth_cache, revoke_player, fun(_PlayerId) ->
+    asobi_mock:expect(asobi_auth_cache, revoke_player, fun(_PlayerId) ->
         Tester ! {step, {asobi_auth_cache, revoke_player}},
         ok
     end),
-    meck:new(asobi_presence, [no_link]),
-    meck:expect(asobi_presence, disconnect, fun(_PlayerId, _Reason) ->
+    asobi_mock:new(asobi_presence, [no_link]),
+    asobi_mock:expect(asobi_presence, disconnect, fun(_PlayerId, _Reason) ->
         Tester ! {step, {asobi_presence, disconnect}},
         ok
     end),
-    meck:new(asobi_leaderboard_server, [no_link, passthrough]),
-    meck:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) ->
+    asobi_mock:new(asobi_leaderboard_server, [no_link, passthrough]),
+    asobi_mock:expect(asobi_leaderboard_server, evict_player, fun(_PlayerId) ->
         Tester ! {step, {asobi_leaderboard_server, evict_player}},
         ok
     end),
@@ -454,8 +456,8 @@ post_commit_order_is_fixed() ->
             drain_steps()
         )
     after
-        meck:unload(asobi_leaderboard_server),
-        meck:unload(asobi_presence)
+        asobi_mock:unload(asobi_leaderboard_server),
+        asobi_mock:unload(asobi_presence)
     end.
 
 drain_steps() ->

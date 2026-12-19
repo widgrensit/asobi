@@ -22,23 +22,23 @@ setup() ->
         undefined -> pg:start_link(nova_scope);
         _ -> ok
     end,
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    meck:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
-    meck:expect(asobi_repo, transaction, fun(Fun) -> Fun() end),
-    meck:new(kura_db, [passthrough, no_link]),
-    meck:expect(kura_db, query, fun(_Repo, _SQL, [PlayerId, Win, Loss]) ->
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, transaction, fun(Fun) -> Fun() end),
+    asobi_mock:new(kura_db, [passthrough, no_link]),
+    asobi_mock:expect(kura_db, query, fun(_Repo, _SQL, [PlayerId, Win, Loss]) ->
         ets:insert(?STATS_TAB, {PlayerId, Win, Loss}),
         #{num_rows => 1}
     end),
-    meck:new(asobi_presence, [non_strict, no_link]),
-    meck:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    asobi_mock:new(asobi_presence, [non_strict, no_link]),
+    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_presence),
-    meck:unload(kura_db),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_presence),
+    asobi_mock:unload(kura_db),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 start_match() ->
@@ -1014,29 +1014,29 @@ join_while_paused_errors() ->
 %% id held no match_pid at all - their input was answered `not_in_match` and
 %% their leave did nothing.
 join_notifies_session() ->
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p_notify"),
-    ?assert(meck:called(asobi_presence, send, [~"p_notify", {match_joined, Pid}])),
+    ?assert(asobi_mock:called(asobi_presence, send, [~"p_notify", {match_joined, Pid}])),
     stop(Pid).
 
 leave_notifies_session() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p_left_a"),
     ok = asobi_match_server:join(Pid, ~"p_left_b"),
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     ok = asobi_match_server:leave(Pid, ~"p_left_a"),
-    ?wait_until(meck:called(asobi_presence, send, [~"p_left_a", {match_left, Pid}])),
+    ?wait_until(asobi_mock:called(asobi_presence, send, [~"p_left_a", {match_left, Pid}])),
     stop(Pid).
 
 refused_join_notifies_nobody() ->
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     Pid = start_match(),
     ?assertMatch(
         {error, {join_refused, ~"not_today"}}, asobi_match_server:join(Pid, ~"refuse_me")
     ),
     ?assertEqual(0, maps:get(player_count, asobi_match_server:get_info(Pid))),
-    ?assertNot(meck:called(asobi_presence, send, [~"refuse_me", {match_joined, Pid}])),
+    ?assertNot(asobi_mock:called(asobi_presence, send, [~"refuse_me", {match_joined, Pid}])),
     stop(Pid).
 
 joinable_by_default() ->
@@ -1094,8 +1094,8 @@ set_joinable_while_paused() ->
 %% joiner restarted it.
 backfill_keeps_started_at() ->
     Self = self(),
-    meck:new(asobi_telemetry, [passthrough, no_link]),
-    meck:expect(asobi_telemetry, match_finished, fun(_MatchId, DurationMs, _Result) ->
+    asobi_mock:new(asobi_telemetry, [passthrough, no_link]),
+    asobi_mock:expect(asobi_telemetry, match_finished, fun(_MatchId, DurationMs, _Result) ->
         Self ! {duration, DurationMs},
         ok
     end),
@@ -1113,7 +1113,7 @@ backfill_keeps_started_at() ->
         end,
         stop(Pid)
     after
-        meck:unload(asobi_telemetry)
+        asobi_mock:unload(asobi_telemetry)
     end.
 
 stop(Pid) ->
@@ -1156,8 +1156,8 @@ broadcast_in_finished_is_not_swallowed_test() ->
     %% Drive the match to `finished` the way a real game does: tick returns
     %% {finished, Result, State}. Without a broadcast clause the catch-all in
     %% `finished` swallows the end-of-match event with no error anywhere.
-    meck:new(asobi_test_game, [passthrough, no_link]),
-    meck:expect(asobi_test_game, tick, fun(GS) -> {finished, #{winner => ~"p1"}, GS} end),
+    asobi_mock:new(asobi_test_game, [passthrough, no_link]),
+    asobi_mock:expect(asobi_test_game, tick, fun(GS) -> {finished, #{winner => ~"p1"}, GS} end),
     Pid = start_match(#{min_players => 1, max_players => 2, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ?wait_until(status(Pid) =:= finished, 1200),
@@ -1171,7 +1171,7 @@ broadcast_in_finished_is_not_swallowed_test() ->
     %% unload and crashes the runner (undef in finished/3), aborting the
     %% rest of the eunit suite (asobi#300/#301 review).
     gen_statem:stop(Pid),
-    meck:unload(asobi_test_game),
+    asobi_mock:unload(asobi_test_game),
     cleanup(ok).
 
 %% asobi#462: a vote.cast/vote.veto into a finished match landed on
@@ -1295,8 +1295,8 @@ empty_phases_does_not_finish_test() ->
     %% returns a state with status=complete. Mirrors
     %% asobi_world_server_tests:empty_phases_does_not_finish/0.
     setup(),
-    meck:new(asobi_test_game, [passthrough, non_strict, no_link]),
-    meck:expect(asobi_test_game, phases, fun(_GameConfig) -> [] end),
+    asobi_mock:new(asobi_test_game, [passthrough, non_strict, no_link]),
+    asobi_mock:expect(asobi_test_game, phases, fun(_GameConfig) -> [] end),
     Pid = start_match(#{min_players => 1, max_players => 2, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ?wait_match(
@@ -1305,7 +1305,7 @@ empty_phases_does_not_finish_test() ->
     ),
     ?assertEqual(running, maps:get(status, asobi_match_server:get_info(Pid))),
     gen_statem:stop(Pid),
-    meck:unload(asobi_test_game),
+    asobi_mock:unload(asobi_test_game),
     cleanup(ok).
 
 %% --- player stats on match completion (asobi#329) ---
@@ -1332,14 +1332,14 @@ finished_match_counts_each_participant_once_test() ->
 
 finished_match_records_winner_and_loser_test() ->
     setup(),
-    meck:new(asobi_test_game, [passthrough, no_link]),
-    meck:expect(asobi_test_game, tick, fun(GS) -> {finished, #{winner => ~"p1"}, GS} end),
+    asobi_mock:new(asobi_test_game, [passthrough, no_link]),
+    asobi_mock:expect(asobi_test_game, tick, fun(GS) -> {finished, #{winner => ~"p1"}, GS} end),
     Pid = start_match(#{min_players => 2, max_players => 2, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
     ?wait_until(status(Pid) =:= finished, 1200),
     gen_statem:stop(Pid),
-    meck:unload(asobi_test_game),
+    asobi_mock:unload(asobi_test_game),
     ?assertEqual([{~"p1", 1, 0}], ets:lookup(?STATS_TAB, ~"p1")),
     ?assertEqual([{~"p2", 0, 1}], ets:lookup(?STATS_TAB, ~"p2")),
     cleanup(ok).
@@ -1348,7 +1348,7 @@ finished_match_records_winner_and_loser_test() ->
 %% finished loses the insert and must not move the counters a second time.
 duplicate_match_record_leaves_stats_alone_test() ->
     setup(),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {error, duplicate_key} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {error, duplicate_key} end),
     Pid = start_match(#{min_players => 2, max_players => 4, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
