@@ -1,6 +1,7 @@
 -module(asobi_vote_SUITE).
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -280,7 +281,7 @@ vote_via_match_server(_Config) ->
     true = is_pid(MatchPid),
     ok = asobi_match_server:join(MatchPid, ~"p1"),
     ok = asobi_match_server:join(MatchPid, ~"p2"),
-    timer:sleep(100),
+    running(MatchPid),
     VoteId = asobi_id:generate(),
     {ok, _VotePid} = asobi_match_server:start_vote(MatchPid, #{
         vote_id => VoteId,
@@ -290,8 +291,7 @@ vote_via_match_server(_Config) ->
     }),
     ok = asobi_match_server:cast_vote(MatchPid, ~"p1", VoteId, ~"opt_a"),
     ok = asobi_match_server:cast_vote(MatchPid, ~"p2", VoteId, ~"opt_a"),
-    %% Wait for vote to resolve
-    timer:sleep(700),
+    vote_closed(MatchPid, VoteId),
     %% Match should still be running
     Info = asobi_match_server:get_info(MatchPid),
     ?assertMatch(#{status := running}, Info).
@@ -642,7 +642,7 @@ vote_frustration_accumulator(_Config) ->
     ok = asobi_match_server:join(MatchPid, ~"p1"),
     ok = asobi_match_server:join(MatchPid, ~"p2"),
     ok = asobi_match_server:join(MatchPid, ~"p3"),
-    timer:sleep(100),
+    running(MatchPid),
     %% Vote 1: p1 loses (votes B, A wins)
     VoteId1 = asobi_id:generate(),
     {ok, _} = asobi_match_server:start_vote(MatchPid, #{
@@ -654,7 +654,7 @@ vote_frustration_accumulator(_Config) ->
     ok = asobi_match_server:cast_vote(MatchPid, ~"p1", VoteId1, ~"opt_b"),
     ok = asobi_match_server:cast_vote(MatchPid, ~"p2", VoteId1, ~"opt_a"),
     ok = asobi_match_server:cast_vote(MatchPid, ~"p3", VoteId1, ~"opt_a"),
-    timer:sleep(400),
+    vote_closed(MatchPid, VoteId1),
     %% Vote 2: p1 should now have frustration bonus weight
     VoteId2 = asobi_id:generate(),
     {ok, VotePid2} = asobi_match_server:start_vote(MatchPid, #{
@@ -684,7 +684,7 @@ vote_veto_tokens(_Config) ->
     true = is_pid(MatchPid),
     ok = asobi_match_server:join(MatchPid, ~"p1"),
     ok = asobi_match_server:join(MatchPid, ~"p2"),
-    timer:sleep(100),
+    running(MatchPid),
     VoteId = asobi_id:generate(),
     {ok, _} = asobi_match_server:start_vote(MatchPid, #{
         vote_id => VoteId,
@@ -694,8 +694,7 @@ vote_veto_tokens(_Config) ->
     }),
     %% p1 uses a veto token
     ok = asobi_match_server:use_veto(MatchPid, ~"p1", VoteId),
-    %% Vote should be dead
-    timer:sleep(100),
+    vote_closed(MatchPid, VoteId),
     %% Start another vote, p1 uses another token
     VoteId2 = asobi_id:generate(),
     {ok, _} = asobi_match_server:start_vote(MatchPid, #{
@@ -718,7 +717,7 @@ vote_veto_tokens_exhausted(_Config) ->
     true = is_pid(MatchPid),
     ok = asobi_match_server:join(MatchPid, ~"p1"),
     ok = asobi_match_server:join(MatchPid, ~"p2"),
-    timer:sleep(100),
+    running(MatchPid),
     %% Use the one token
     VoteId1 = asobi_id:generate(),
     {ok, _} = asobi_match_server:start_vote(MatchPid, #{
@@ -728,7 +727,7 @@ vote_veto_tokens_exhausted(_Config) ->
         veto_enabled => true
     }),
     ok = asobi_match_server:use_veto(MatchPid, ~"p1", VoteId1),
-    timer:sleep(100),
+    vote_closed(MatchPid, VoteId1),
     %% Second veto should fail — no tokens left
     VoteId2 = asobi_id:generate(),
     {ok, _} = asobi_match_server:start_vote(MatchPid, #{
@@ -956,6 +955,20 @@ start_vote(Config) ->
     {ok, Pid} = asobi_vote_sup:start_vote(Config),
     true = is_pid(Pid),
     {ok, Pid}.
+
+running(MatchPid) ->
+    ?wait_until(maps:get(status, asobi_match_server:get_info(MatchPid)) =:= running).
+
+%% The match drops a vote from active_votes in the same callback that applies
+%% its result, so once it is gone the resolution (or veto) has landed.
+vote_closed(MatchPid, VoteId) ->
+    ?wait_until(not is_map_key(VoteId, active_votes(MatchPid))).
+
+active_votes(MatchPid) ->
+    case sys:get_state(MatchPid) of
+        {_, #{active_votes := Votes}} when is_map(Votes) -> Votes;
+        {_, #{}} -> #{}
+    end.
 
 -spec start_test_match() -> {ok, pid()}.
 start_test_match() ->

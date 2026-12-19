@@ -1,6 +1,7 @@
 -module(asobi_lua_SUITE).
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([
     all/0,
@@ -129,6 +130,18 @@ start_lua_match(Config, Script, Extra) ->
     unlink(Pid),
     Pid.
 
+running(Pid) ->
+    ?wait_until(maps:get(status, asobi_match_server:get_info(Pid)) =:= running).
+
+inputs_applied(Pid) ->
+    ?wait_match({running, #{input_queue := []}}, sys:get_state(Pid)).
+
+has_player(Pid, PlayerId) ->
+    ?wait_until(lists:member(PlayerId, maps:get(players, asobi_match_server:get_info(Pid)))).
+
+dead(Pid) ->
+    ?wait_until(not is_process_alive(Pid)).
+
 stop(Pid) ->
     case is_process_alive(Pid) of
         true ->
@@ -152,14 +165,14 @@ lua_match_lifecycle(Config) ->
 
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(100),
+    running(Pid),
 
     Info2 = asobi_match_server:get_info(Pid),
     ?assertEqual(running, maps:get(status, Info2)),
     ?assertEqual(2, maps:get(player_count, Info2)),
 
     asobi_match_server:leave(Pid, ~"p1"),
-    timer:sleep(50),
+    ?wait_until(maps:get(player_count, asobi_match_server:get_info(Pid)) =:= 1),
     Info3 = asobi_match_server:get_info(Pid),
     ?assertEqual(1, maps:get(player_count, Info3)),
 
@@ -169,17 +182,17 @@ lua_match_with_input(Config) ->
     Pid = start_lua_match(Config),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(100),
+    running(Pid),
 
     asobi_match_server:handle_input(Pid, ~"p1", #{
         ~"right" => true, ~"left" => false, ~"up" => false, ~"down" => false
     }),
-    timer:sleep(100),
+    inputs_applied(Pid),
 
     asobi_match_server:handle_input(Pid, ~"p1", #{
         ~"shoot" => true, ~"aim_x" => 200.0, ~"aim_y" => 150.0
     }),
-    timer:sleep(100),
+    inputs_applied(Pid),
 
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(running, maps:get(status, Info)),
@@ -206,46 +219,43 @@ lua_match_finishes(Config) ->
 lua_bot_default_ai(Config) ->
     Pid = start_lua_match(Config),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(50),
 
     {ok, BotPid} = asobi_bot:start_link(Pid, ~"bot_Test", undefined),
     unlink(BotPid),
-    timer:sleep(200),
+    has_player(Pid, ~"bot_Test"),
 
     Info = asobi_match_server:get_info(Pid),
     ?assert(lists:member(~"bot_Test", maps:get(players, Info))),
     ?assertEqual(running, maps:get(status, Info)),
 
     exit(BotPid, shutdown),
-    timer:sleep(50),
+    dead(BotPid),
     stop(Pid).
 
 lua_bot_with_script(Config) ->
     Pid = start_lua_match(Config),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(50),
 
     BotScript = fixture(Config, "bots/chaser.lua"),
     {ok, BotPid} = asobi_bot:start_link(Pid, ~"bot_Chaser", BotScript),
     unlink(BotPid),
-    timer:sleep(200),
+    has_player(Pid, ~"bot_Chaser"),
 
     Info = asobi_match_server:get_info(Pid),
     ?assert(lists:member(~"bot_Chaser", maps:get(players, Info))),
     ?assertEqual(running, maps:get(status, Info)),
 
     exit(BotPid, shutdown),
-    timer:sleep(50),
+    dead(BotPid),
     stop(Pid).
 
 lua_bot_joins_and_plays(Config) ->
     Pid = start_lua_match(Config),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(50),
 
     {ok, BotPid} = asobi_bot:start_link(Pid, ~"bot_Active", undefined),
     unlink(BotPid),
-    timer:sleep(300),
+    running(Pid),
 
     ?assert(is_process_alive(BotPid)),
     Info = asobi_match_server:get_info(Pid),
@@ -253,7 +263,7 @@ lua_bot_joins_and_plays(Config) ->
     ?assertEqual(2, maps:get(player_count, Info)),
 
     exit(BotPid, shutdown),
-    timer:sleep(50),
+    dead(BotPid),
     stop(Pid).
 
 %% --- lua_integration group ---
@@ -263,7 +273,7 @@ lua_match_server_integration(Config) ->
 
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(100),
+    running(Pid),
 
     Send = fun(I) when is_integer(I) ->
         asobi_match_server:handle_input(Pid, ~"p1", #{
@@ -275,7 +285,7 @@ lua_match_server_integration(Config) ->
             ~"aim_x" => float(I * 10),
             ~"aim_y" => 100.0
         }),
-        timer:sleep(60)
+        inputs_applied(Pid)
     end,
     lists:foreach(Send, lists:seq(1, 10)),
 
@@ -285,7 +295,7 @@ lua_match_server_integration(Config) ->
     asobi_match_server:handle_input(Pid, ~"p1", #{
         ~"type" => ~"boon_pick", ~"boon_id" => ~"hp_boost"
     }),
-    timer:sleep(100),
+    inputs_applied(Pid),
 
     stop(Pid).
 

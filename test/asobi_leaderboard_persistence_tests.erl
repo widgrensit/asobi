@@ -2,6 +2,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kura/include/kura.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% asobi#328: ETS is the source of truth for leaderboard reads, so a
 %% board that starts empty serves an empty board even though the rows
@@ -171,16 +172,8 @@ stop_board(BoardId, Pid) ->
 
 %% pg removes a dead member asynchronously, so a restart racing the stop
 %% could otherwise call the previous pid.
-wait_for_departure(BoardId, 0) ->
-    ?assertEqual([], pg:get_members(?SCOPE, {asobi_leaderboard_server, BoardId}));
 wait_for_departure(BoardId, Retries) ->
-    case pg:get_members(?SCOPE, {asobi_leaderboard_server, BoardId}) of
-        [] ->
-            ok;
-        _ ->
-            timer:sleep(10),
-            wait_for_departure(BoardId, Retries - 1)
-    end.
+    ?wait_until(pg:get_members(?SCOPE, {asobi_leaderboard_server, BoardId}) =:= [], Retries * 10).
 
 %% --- Fake repo over ?DB ---
 

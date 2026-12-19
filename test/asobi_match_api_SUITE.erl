@@ -1,6 +1,7 @@
 -module(asobi_match_api_SUITE).
 
 -include_lib("nova_test/include/nova_test.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, groups/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -142,7 +143,7 @@ live_matches_filter_joinable(Config) ->
     Open = start_listed_match(~"live_open"),
     Closed = start_listed_match(~"live_closed"),
     ok = asobi_match_server:set_joinable(Closed, false),
-    timer:sleep(50),
+    _ = ?wait_match(#{joinable := false}, asobi_match_server:get_info(Closed)),
     try
         ?assertEqual([~"live_open"], live_modes("?joinable=true", Config)),
         ?assertEqual([~"live_closed"], live_modes("?joinable=false", Config)),

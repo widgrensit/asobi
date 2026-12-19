@@ -1,6 +1,7 @@
 -module(asobi_matchmaker_SUITE).
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -174,7 +175,7 @@ selfmatch_group_rejected(Config) ->
     %% try/after so a failed assertion still restores game_modes and removes the
     %% ticket, rather than clobbering shared state into later suite cases.
     try
-        timer:sleep(1500),
+        _ = queued(~"dupmode", 1, 0),
         ?assertMatch({ok, _}, asobi_matchmaker:get_ticket(T))
     after
         asobi_matchmaker:remove(~"player_dup", T),
@@ -335,17 +336,26 @@ queue_snapshot_never_waits_on_the_matchmaker(Config) ->
     ?assert(Elapsed < 1000000),
     Config.
 
-await_mode(_Mode, 0) ->
-    ct:fail(mode_never_appeared_in_snapshot);
 await_mode(Mode, Attempts) ->
+    [Row] = ?wait_match([_], mode_rows(Mode), Attempts * 200),
+    Row.
+
+mode_rows(Mode) ->
     #{modes := Modes} = asobi_matchmaker:snapshot(),
-    case [Row || #{mode := M} = Row <- Modes, M =:= Mode] of
-        [Row] ->
-            Row;
-        [] ->
-            timer:sleep(200),
-            await_mode(Mode, Attempts - 1)
-    end.
+    [Row || #{mode := M} = Row <- Modes, M =:= Mode].
+
+%% Only a tick publishes the snapshot, and it publishes the queue the tick left
+%% behind, so a row for `Mode` sampled after `After` means a tick has been over
+%% those tickets and kept them. Returns when that tick sampled.
+queued(Mode, Waiting, After) ->
+    {At, Waiting} = ?wait_match(
+        {At0, Waiting} when is_integer(At0) andalso At0 > After, mode_waiting(Mode), 3000
+    ),
+    At.
+
+mode_waiting(Mode) ->
+    #{sampled_at := At} = asobi_matchmaker:snapshot(),
+    {At, lists:sum([W || #{waiting := W} <- mode_rows(Mode)])}.
 
 %% asobi#481: the matchmaker hardcoded min_players => MatchSize, so a mode
 %% declaring a higher one was silently ignored and the match started the moment
@@ -576,7 +586,7 @@ matchmaker_waits_at_match_max(Config) ->
     try
         {ok, T1, _} = asobi_matchmaker:add(~"cap1", #{mode => ~"capped"}),
         {ok, T2, _} = asobi_matchmaker:add(~"cap2", #{mode => ~"capped"}),
-        timer:sleep(2500),
+        _ = queued(~"capped", 2, queued(~"capped", 2, 0)),
         ?assertEqual([], asobi_match_lobby:list_matches(#{mode => ~"capped"})),
         ?assertMatch({ok, #{status := pending, attempts := 0}}, asobi_matchmaker:get_ticket(T1)),
         ?assertMatch({ok, #{status := pending, attempts := 0}}, asobi_matchmaker:get_ticket(T2)),
@@ -603,32 +613,16 @@ offline(Sessions) ->
     _ = [asobi_test_helpers:release_session(PlayerId, Pid) || {PlayerId, Pid} <- Sessions],
     ok.
 
-await_dropped(TicketId, 0) ->
-    ct:fail({ticket_never_dropped, TicketId});
 await_dropped(TicketId, N) ->
-    case asobi_matchmaker:get_ticket(TicketId) of
-        {error, not_found} ->
-            ok;
-        {ok, _} ->
-            timer:sleep(100),
-            await_dropped(TicketId, N - 1)
-    end.
+    _ = ?wait_match({error, not_found}, asobi_matchmaker:get_ticket(TicketId), N * 100),
+    ok.
 
-wait_for_seated(Mode, _Count, 0) ->
-    ct:fail({never_seated, Mode});
 wait_for_seated(Mode, Count, N) ->
-    case
-        [
-            M
-         || #{player_count := C} = M <- asobi_match_lobby:list_matches(#{mode => Mode}), C =:= Count
-        ]
-    of
-        [M | _] ->
-            M;
-        [] ->
-            timer:sleep(100),
-            wait_for_seated(Mode, Count, N - 1)
-    end.
+    [M | _] = ?wait_match([_ | _], seated(Mode, Count), N * 100),
+    M.
+
+seated(Mode, Count) ->
+    [M || #{player_count := C} = M <- asobi_match_lobby:list_matches(#{mode => Mode}), C =:= Count].
 
 waiting_match() ->
     Started = asobi_match_sup:start_match(#{
@@ -654,13 +648,9 @@ backfill_mode(Mode) ->
 restore_modes({ok, Modes}) -> application:set_env(asobi, game_modes, Modes);
 restore_modes(undefined) -> application:unset_env(asobi, game_modes).
 
-wait_for_listed_match(_Mode, 0) ->
-    ct:fail("matchmaker never spawned a match for the mode");
 wait_for_listed_match(Mode, N) ->
-    case [M || M <- asobi_match_lobby:list_matches(#{mode => Mode}), is_map(M)] of
-        [M | _] ->
-            M;
-        [] ->
-            timer:sleep(100),
-            wait_for_listed_match(Mode, N - 1)
-    end.
+    [M | _] = ?wait_match([_ | _], listed(Mode), N * 100),
+    M.
+
+listed(Mode) ->
+    [M || M <- asobi_match_lobby:list_matches(#{mode => Mode}), is_map(M)].
