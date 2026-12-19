@@ -827,8 +827,8 @@ tick_no_hibernate_with_npcs() ->
 %% test control exactly when a "change" is reported.
 spawn_templates_hint_updates_live_zone() ->
     Pid = start_zone(#{spawn_templates => #{}}),
-    meck:new(?GAME, [passthrough, non_strict]),
-    meck:expect(?GAME, spawn_templates_hint, fun(_ZoneState) ->
+    asobi_mock:new(?GAME, [passthrough, non_strict]),
+    asobi_mock:expect(?GAME, spawn_templates_hint, fun(_ZoneState) ->
         {changed, #{~"goblin" => #{type => ~"npc", base_state => #{}}}}
     end),
     try
@@ -844,7 +844,7 @@ spawn_templates_hint_updates_live_zone() ->
         [Entity] = maps:values(Entities),
         ?assertEqual(~"npc", maps:get(type, Entity))
     after
-        meck:unload(?GAME),
+        asobi_mock:unload(?GAME),
         gen_server:stop(Pid)
     end.
 
@@ -857,8 +857,8 @@ spawn_templates_hint_malformed_return_is_observable() ->
     Pid = start_zone(#{
         spawn_templates => #{~"cube" => #{type => ~"object", base_state => #{}}}
     }),
-    meck:new(?GAME, [passthrough, non_strict]),
-    meck:expect(?GAME, spawn_templates_hint, fun(_ZoneState) -> not_a_valid_hint_return end),
+    asobi_mock:new(?GAME, [passthrough, non_strict]),
+    asobi_mock:expect(?GAME, spawn_templates_hint, fun(_ZoneState) -> not_a_valid_hint_return end),
     try
         asobi_zone:tick(Pid, 1),
         ok = asobi_zone:sync(Pid),
@@ -868,7 +868,7 @@ spawn_templates_hint_malformed_return_is_observable() ->
         asobi_zone:spawn_entity(Pid, ~"cube", {1, 1}),
         ?assertEqual(1, map_size(asobi_zone:get_entities(Pid)))
     after
-        meck:unload(?GAME),
+        asobi_mock:unload(?GAME),
         gen_server:stop(Pid)
     end.
 

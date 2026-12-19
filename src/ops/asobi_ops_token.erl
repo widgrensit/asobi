@@ -73,7 +73,16 @@ the lifetime is capped rather than merely checked.
     id := binary()
 }.
 
--export_type([claims/0]).
+-type unsigned() :: #{
+    env := binary(),
+    sub := binary(),
+    caps := [asobi_ops_caps:class()],
+    iat := integer(),
+    exp := integer(),
+    jti => binary()
+}.
+
+-export_type([claims/0, unsigned/0]).
 
 -doc "The longest lifetime this node will honour, in seconds.".
 -spec max_ttl() -> pos_integer().
@@ -97,7 +106,7 @@ Here rather than only in `asobi_saas` so the two sides cannot drift: the
 minting side is a consumer of this function's format, and the round trip is
 tested against it.
 """.
--spec sign(binary(), claims()) -> binary().
+-spec sign(binary(), unsigned()) -> binary().
 sign(Key, Claims) ->
     Payload = encode(iolist_to_binary(json:encode(claims_json(Claims)))),
     Signed = <<?VERSION/binary, ".", Payload/binary>>,

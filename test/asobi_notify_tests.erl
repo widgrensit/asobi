@@ -12,14 +12,14 @@ send_many_test_() ->
     ]}.
 
 setup() ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:new(asobi_presence, [passthrough]),
-    meck:expect(asobi_presence, send, fun(_PlayerId, _Message) -> ok end),
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:new(asobi_presence, [passthrough]),
+    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Message) -> ok end),
     ok.
 
 cleanup(_) ->
-    catch meck:unload(asobi_repo),
-    catch meck:unload(asobi_presence),
+    catch asobi_mock:unload(asobi_repo),
+    catch asobi_mock:unload(asobi_presence),
     ok.
 
 %% `player_id` is a uuid column, so the changeset only carries it when the id
@@ -29,7 +29,7 @@ players() ->
 
 %% Fail the insert for the listed player ids, succeed for the rest.
 expect_inserts_failing_for(Failing) ->
-    meck:expect(asobi_repo, insert, fun(#kura_changeset{changes = Changes}) ->
+    asobi_mock:expect(asobi_repo, insert, fun(#kura_changeset{changes = Changes}) ->
         PlayerId = maps:get(player_id, Changes),
         case lists:member(PlayerId, Failing) of
             true -> {error, connection_closed};
@@ -58,18 +58,18 @@ partial_failure_is_reported_not_dropped() ->
 a_failure_does_not_abandon_the_rest() ->
     [P1, P2, P3] = players(),
     expect_inserts_failing_for([P1]),
-    meck:reset(asobi_repo),
+    asobi_mock:reset(asobi_repo),
     {ok, Succeeded, Failed} = send_many([P1, P2, P3]),
     ?assertEqual(3, length(Succeeded) + length(Failed)),
-    ?assertEqual(3, length(meck:history(asobi_repo))).
+    ?assertEqual(3, length(asobi_mock:history(asobi_repo))).
 
 only_reachable_recipients_are_pushed() ->
     [P1, P2, P3] = players(),
     expect_inserts_failing_for([P2]),
-    meck:reset(asobi_presence),
+    asobi_mock:reset(asobi_presence),
     {ok, _Succeeded, _Failed} = send_many([P1, P2, P3]),
     Pushed = [
         PlayerId
-     || {_, {asobi_presence, send, [PlayerId, _]}, _} <- meck:history(asobi_presence)
+     || {_, {asobi_presence, send, [PlayerId, _]}, _} <- asobi_mock:history(asobi_presence)
     ],
     ?assertEqual([P1, P3], Pushed).

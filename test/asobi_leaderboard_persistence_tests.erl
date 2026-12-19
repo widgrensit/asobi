@@ -20,14 +20,14 @@ setup() ->
     end,
     ets:new(?DB, [named_table, public, set]),
     ets:insert(?DB, {writes, 0}),
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, all, fun fake_all/1),
-    meck:expect(asobi_repo, insert, fun fake_insert/1),
-    meck:expect(asobi_repo, update, fun fake_update/1),
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, all, fun fake_all/1),
+    asobi_mock:expect(asobi_repo, insert, fun fake_insert/1),
+    asobi_mock:expect(asobi_repo, update, fun fake_update/1),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_repo),
     ets:delete(?DB),
     ok.
 
@@ -101,13 +101,13 @@ hydrate_failure_starts_empty() ->
     BoardId = board_id(),
     Alice = asobi_id:generate(),
     seed_row(BoardId, Alice, 100),
-    meck:expect(asobi_repo, all, fun(_Q) -> {error, db_down} end),
+    asobi_mock:expect(asobi_repo, all, fun(_Q) -> {error, db_down} end),
     Pid = start_board(BoardId),
     ?assertEqual([], asobi_leaderboard_server:top(BoardId, 10)),
     stop_board(BoardId, Pid),
     %% Degraded reads, but the persisted row is untouched: the flush
     %% upserts per player and never deletes.
-    meck:expect(asobi_repo, all, fun fake_all/1),
+    asobi_mock:expect(asobi_repo, all, fun fake_all/1),
     ?assertEqual(100, db_score(BoardId, Alice)).
 
 %% `asobi_player_erase` deletes the player's `leaderboard_entries` rows, but ETS

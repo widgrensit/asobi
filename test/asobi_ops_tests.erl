@@ -18,15 +18,15 @@ envelope_test_() ->
     ]}.
 
 setup_paginator() ->
-    meck:new(kura_paginator, [passthrough]),
+    asobi_mock:new(kura_paginator, [passthrough]),
     ok.
 
 cleanup_paginator(_) ->
-    catch meck:unload(kura_paginator),
+    catch asobi_mock:unload(kura_paginator),
     ok.
 
 expect_page(Entries, Total) ->
-    meck:expect(kura_paginator, paginate, fun(asobi_repo, _Query, Opts) ->
+    asobi_mock:expect(kura_paginator, paginate, fun(asobi_repo, _Query, Opts) ->
         {ok, #{
             entries => Entries,
             page => maps:get(page, Opts),
@@ -67,13 +67,13 @@ envelope_applies_projection() ->
 
 envelope_translates_offset_to_page() ->
     expect_page([], 0),
-    meck:reset(kura_paginator),
+    asobi_mock:reset(kura_paginator),
     {ok, _} = asobi_ops_page:list(query(), #{limit => 25, offset => 50}, fun identity/1),
-    [{_, {kura_paginator, paginate, [_, _, Opts]}, _}] = meck:history(kura_paginator),
+    [{_, {kura_paginator, paginate, [_, _, Opts]}, _}] = asobi_mock:history(kura_paginator),
     ?assertEqual(#{page => 3, page_size => 25}, Opts).
 
 envelope_propagates_repo_error() ->
-    meck:expect(kura_paginator, paginate, fun(_, _, _) -> {error, closed} end),
+    asobi_mock:expect(kura_paginator, paginate, fun(_, _, _) -> {error, closed} end),
     ?assertEqual(
         {error, closed},
         asobi_ops_page:list(query(), #{limit => 50, offset => 0}, fun identity/1)
@@ -468,17 +468,17 @@ lookup_test_() ->
     ]}.
 
 setup_repo() ->
-    meck:new(asobi_repo, [passthrough]),
+    asobi_mock:new(asobi_repo, [passthrough]),
     ok.
 
 cleanup_repo(_) ->
-    catch meck:unload(asobi_repo),
+    catch asobi_mock:unload(asobi_repo),
     ok.
 
 %% The lookup must not be able to return a field the list would have
 %% withheld, so it runs the same projection.
 lookup_projects_the_row() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, _Id) -> {ok, sample_player()} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, _Id) -> {ok, sample_player()} end),
     {ok, Row} = asobi_ops_lookup:fetch(
         asobi_player, ~"0197f3d0-1c2b-7000-8000-000000000001", fun asobi_ops_players:project/1
     ),
@@ -486,7 +486,7 @@ lookup_projects_the_row() ->
     ?assertEqual(~"kaito", maps:get(username, Row)).
 
 lookup_reports_a_miss_as_not_found() ->
-    meck:expect(asobi_repo, get, fun(_Schema, _Id) -> {error, not_found} end),
+    asobi_mock:expect(asobi_repo, get, fun(_Schema, _Id) -> {error, not_found} end),
     ?assertEqual(
         {error, not_found},
         asobi_ops_lookup:fetch(
@@ -497,7 +497,7 @@ lookup_reports_a_miss_as_not_found() ->
 %% A dropped connection is a 500 and a miss is a 404; collapsing the two
 %% would report the database being down as "no such player".
 lookup_reports_a_failed_read_separately() ->
-    meck:expect(asobi_repo, get, fun(_Schema, _Id) -> {error, closed} end),
+    asobi_mock:expect(asobi_repo, get, fun(_Schema, _Id) -> {error, closed} end),
     ?assertEqual(
         {error, {query_failed, closed}},
         asobi_ops_lookup:fetch(
@@ -536,9 +536,9 @@ features_extensions_are_empty_when_none_are_installed_test() ->
 %% render. It reported `[]` unconditionally until the registry landed, which
 %% would have left every extension screen dark with nothing to debug.
 features_reports_the_resolved_extension_set_test() ->
-    meck:new(asobi_extensions, [passthrough]),
+    asobi_mock:new(asobi_extensions, [passthrough]),
     try
-        meck:expect(asobi_extensions, resolve, fun() -> [fake_extension()] end),
+        asobi_mock:expect(asobi_extensions, resolve, fun() -> [fake_extension()] end),
         #{data := #{extensions := [Extension]}} = asobi_ops_features:features(),
         ?assertEqual([capabilities, name, version], lists:sort(maps:keys(Extension))),
         ?assertEqual(~"quests", maps:get(name, Extension)),
@@ -555,18 +555,18 @@ features_reports_the_resolved_extension_set_test() ->
             [{N, E} || #{name := N, enabled := E} <- maps:get(capabilities, Extension)]
         )
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 %% Same shape as the `core` entry, so a console reads one row type.
 features_extension_shape_matches_core_test() ->
-    meck:new(asobi_extensions, [passthrough]),
+    asobi_mock:new(asobi_extensions, [passthrough]),
     try
-        meck:expect(asobi_extensions, resolve, fun() -> [fake_extension()] end),
+        asobi_mock:expect(asobi_extensions, resolve, fun() -> [fake_extension()] end),
         #{data := #{core := Core, extensions := [Extension]}} = asobi_ops_features:features(),
         ?assertEqual(lists:sort(maps:keys(Core)), lists:sort(maps:keys(Extension)))
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 %% `kernel` so the reported version is a real application version rather than
@@ -589,12 +589,12 @@ fake_extension() ->
 %% separately, and the pair is the only thing that distinguishes an extension
 %% whose console bundle was never recomposed from one that has no UI.
 features_reports_the_ops_and_console_seams_test() ->
-    meck:new(asobi_extensions, [passthrough]),
+    asobi_mock:new(asobi_extensions, [passthrough]),
     try
         WithOps = (fake_extension())#{
             ops => #{~"define" => #{method => post, mfa => {m, f, 2}, class => config}}
         },
-        meck:expect(asobi_extensions, resolve, fun() -> [WithOps] end),
+        asobi_mock:expect(asobi_extensions, resolve, fun() -> [WithOps] end),
         #{data := #{extensions := [Extension]}} = asobi_ops_features:features(),
         ?assertEqual(
             [
@@ -607,23 +607,25 @@ features_reports_the_ops_and_console_seams_test() ->
             [{N, E} || #{name := N, enabled := E} <- maps:get(capabilities, Extension)]
         )
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 %% asobi ships priv/console, but the console *bundle*, not console source at
 %% priv/console/index.jsx, so core is not mistaken for an extension with
 %% screens by the file check that answers this.
 features_console_capability_is_the_extensions_own_source_test() ->
-    meck:new(asobi_extensions, [passthrough]),
+    asobi_mock:new(asobi_extensions, [passthrough]),
     try
-        meck:expect(asobi_extensions, resolve, fun() -> [(fake_extension())#{app => asobi}] end),
+        asobi_mock:expect(asobi_extensions, resolve, fun() ->
+            [(fake_extension())#{app => asobi}]
+        end),
         #{data := #{extensions := [Extension]}} = asobi_ops_features:features(),
         ?assertEqual(
             [false],
             [E || #{name := ~"console", enabled := E} <- maps:get(capabilities, Extension)]
         )
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 %% The other side of the check above. Without this, `index.jsx` could be
@@ -631,16 +633,16 @@ features_console_capability_is_the_extensions_own_source_test() ->
 %% which is exactly the diagnosis the capability exists to give.
 features_console_capability_is_true_for_an_extension_that_ships_screens_test() ->
     App = console_fixture_app(),
-    meck:new(asobi_extensions, [passthrough]),
+    asobi_mock:new(asobi_extensions, [passthrough]),
     try
-        meck:expect(asobi_extensions, resolve, fun() -> [(fake_extension())#{app => App}] end),
+        asobi_mock:expect(asobi_extensions, resolve, fun() -> [(fake_extension())#{app => App}] end),
         #{data := #{extensions := [Extension]}} = asobi_ops_features:features(),
         ?assertEqual(
             [true],
             [E || #{name := ~"console", enabled := E} <- maps:get(capabilities, Extension)]
         )
     after
-        meck:unload(asobi_extensions)
+        asobi_mock:unload(asobi_extensions)
     end.
 
 %% An application on the code path whose priv/console/index.jsx exists, which
@@ -649,12 +651,12 @@ console_fixture_app() ->
     App = list_to_atom(
         "asobi_fixture_console_" ++ integer_to_list(erlang:unique_integer([positive]))
     ),
-    Root = filename:join(["/tmp", "asobi_ops_tests", atom_to_list(App)]),
+    Root = "/tmp/asobi_ops_tests/" ++ atom_to_list(App),
     Console = filename:join([Root, "priv", "console"]),
     ok = filelib:ensure_path(Console),
     ok = filelib:ensure_path(filename:join(Root, "ebin")),
     ok = file:write_file(filename:join(Console, "index.jsx"), ~"export default {};"),
-    true = code:add_pathz(filename:join(Root, "ebin")),
+    true = code:add_pathz(Root ++ "/ebin"),
     App.
 
 features_capabilities_are_name_and_boolean_only_test() ->
@@ -791,27 +793,33 @@ erase_handler_test_() ->
 -define(ERASE_ID, ~"01960000-0000-7000-8000-000000000009").
 
 setup_erase() ->
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, get, fun(asobi_player, ?ERASE_ID) ->
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?ERASE_ID) ->
         {ok, #{id => ?ERASE_ID, username => ~"kaito"}}
     end),
-    meck:new(asobi_player_erase, [no_link]),
-    meck:expect(asobi_player_erase, run, fun(?ERASE_ID, _Actor) ->
+    asobi_mock:new(asobi_player_erase, [no_link]),
+    asobi_mock:expect(asobi_player_erase, run, fun(?ERASE_ID, _Actor) ->
         {ok, #{player_id => ?ERASE_ID, erased => true}}
     end),
-    meck:new(asobi_player_export, [no_link]),
-    meck:expect(asobi_player_export, run, fun(?ERASE_ID) -> {ok, #{player => #{}}} end),
+    asobi_mock:new(asobi_player_export, [no_link]),
+    asobi_mock:expect(asobi_player_export, run, fun(?ERASE_ID) -> {ok, #{player => #{}}} end),
     ok.
 
 cleanup_erase(_) ->
-    meck:unload(asobi_player_export),
-    meck:unload(asobi_player_erase),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_player_export),
+    asobi_mock:unload(asobi_player_erase),
+    asobi_mock:unload(asobi_repo),
     ok.
 
+export_req() ->
+    #{bindings => #{~"id" => ?ERASE_ID}}.
+
 erase_req(Body) ->
+    erase_req(Body, ?ERASE_ID).
+
+erase_req(Body, Id) ->
     #{
-        bindings => #{~"id" => ?ERASE_ID},
+        bindings => #{~"id" => Id},
         auth_data => #{ops_actor => erase_actor()},
         json => Body
     }.
@@ -830,7 +838,7 @@ erase_confirmed() ->
         {json, #{data := #{erased := true}}},
         asobi_ops_controller:erase_player(erase_req(#{~"username" => ~"kaito"}))
     ),
-    ?assertEqual(1, meck:num_calls(asobi_player_erase, run, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_player_erase, run, '_')).
 
 %% The echo is the guard that makes an unattended POST insufficient - a
 %% clickjacked console page can send the request but cannot know the username
@@ -840,36 +848,36 @@ erase_without_a_confirmation() ->
         {asobi_error, ~"ops.confirmation_required"},
         asobi_ops_controller:erase_player(erase_req(#{}))
     ),
-    ?assertEqual(0, meck:num_calls(asobi_player_erase, run, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_player_erase, run, '_')).
 
 erase_with_the_wrong_username() ->
     ?assertEqual(
         {asobi_error, ~"ops.confirmation_mismatch"},
         asobi_ops_controller:erase_player(erase_req(#{~"username" => ~"yuki"}))
     ),
-    ?assertEqual(0, meck:num_calls(asobi_player_erase, run, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_player_erase, run, '_')).
 
 erase_with_a_malformed_id() ->
-    Req = (erase_req(#{~"username" => ~"kaito"}))#{bindings => #{~"id" => ~"not-a-uuid"}},
+    Req = erase_req(#{~"username" => ~"kaito"}, ~"not-a-uuid"),
     ?assertEqual({asobi_error, ~"ops.invalid_id"}, asobi_ops_controller:erase_player(Req)),
-    ?assertEqual(0, meck:num_calls(asobi_repo, get, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, get, '_')).
 
 erase_unknown_player() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, ?ERASE_ID) -> {error, not_found} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ?ERASE_ID) -> {error, not_found} end),
     ?assertEqual(
         {asobi_error, ~"ops.not_found"},
         asobi_ops_controller:erase_player(erase_req(#{~"username" => ~"kaito"}))
     ).
 
 erase_forbidden() ->
-    meck:expect(asobi_player_erase, run, fun(?ERASE_ID, _Actor) -> {error, forbidden} end),
+    asobi_mock:expect(asobi_player_erase, run, fun(?ERASE_ID, _Actor) -> {error, forbidden} end),
     ?assertEqual(
         {asobi_error, ~"forbidden"},
         asobi_ops_controller:erase_player(erase_req(#{~"username" => ~"kaito"}))
     ).
 
 erase_failed() ->
-    meck:expect(asobi_player_erase, run, fun(?ERASE_ID, _Actor) -> {error, {error, boom}} end),
+    asobi_mock:expect(asobi_player_erase, run, fun(?ERASE_ID, _Actor) -> {error, {error, boom}} end),
     ?assertEqual(
         {asobi_error, ~"ops.erase_failed"},
         asobi_ops_controller:erase_player(erase_req(#{~"username" => ~"kaito"}))
@@ -878,23 +886,23 @@ erase_failed() ->
 export_ok() ->
     ?assertMatch(
         {json, #{data := #{player := #{}}}},
-        asobi_ops_controller:export_player(#{bindings => #{~"id" => ?ERASE_ID}})
+        asobi_ops_controller:export_player(export_req())
     ).
 
 export_unknown() ->
-    meck:expect(asobi_player_export, run, fun(?ERASE_ID) -> {error, not_found} end),
+    asobi_mock:expect(asobi_player_export, run, fun(?ERASE_ID) -> {error, not_found} end),
     ?assertEqual(
         {asobi_error, ~"ops.not_found"},
-        asobi_ops_controller:export_player(#{bindings => #{~"id" => ?ERASE_ID}})
+        asobi_ops_controller:export_player(export_req())
     ).
 
 %% Fail loudly and retry beats a partial export presented as complete: an
 %% extension failure is a 500 code, never a payload missing a section.
 export_incomplete() ->
-    meck:expect(asobi_player_export, run, fun(?ERASE_ID) ->
+    asobi_mock:expect(asobi_player_export, run, fun(?ERASE_ID) ->
         {error, {extension_export, quests, db_down}}
     end),
     ?assertEqual(
         {asobi_error, ~"ops.export_incomplete"},
-        asobi_ops_controller:export_player(#{bindings => #{~"id" => ?ERASE_ID}})
+        asobi_ops_controller:export_player(export_req())
     ).

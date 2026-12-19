@@ -13,14 +13,14 @@ broadcast_test_() ->
     ]}.
 
 setup() ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:new(asobi_notify, [passthrough]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:new(asobi_notify, [passthrough]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    catch meck:unload(asobi_repo),
-    catch meck:unload(asobi_notify),
+    catch asobi_mock:unload(asobi_repo),
+    catch asobi_mock:unload(asobi_notify),
     ok.
 
 actor() ->
@@ -33,15 +33,17 @@ actor() ->
     }.
 
 expect_send_many(Outcome) ->
-    meck:expect(asobi_notify, send_many, fun(_Ids, _Type, _Subject, _Content) -> Outcome end),
-    meck:reset(asobi_repo),
-    meck:reset(asobi_notify).
+    asobi_mock:expect(asobi_notify, send_many, fun(_Ids, _Type, _Subject, _Content) -> Outcome end),
+    asobi_mock:reset(asobi_repo),
+    asobi_mock:reset(asobi_notify).
 
 broadcast() ->
     asobi_ops_notifications:broadcast(actor(), ~"system", ~"Maintenance", #{}, [~"p1", ~"p2"]).
 
 row() ->
-    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = meck:history(asobi_repo),
+    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = asobi_mock:history(
+        asobi_repo
+    ),
     Changes.
 
 %% The bug the widened contract exists to close: the console used to hand its
@@ -84,7 +86,7 @@ an_actor_without_player_data_sends_nothing() ->
         {error, forbidden},
         asobi_ops_notifications:broadcast(ReadOnly, ~"system", ~"Maintenance", #{}, [~"p1"])
     ),
-    ?assertNot(meck:called(asobi_notify, send_many, '_')),
+    ?assertNot(asobi_mock:called(asobi_notify, send_many, '_')),
     ?assertEqual(~"error", maps:get(outcome, row())).
 
 %%--------------------------------------------------------------------

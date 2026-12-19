@@ -20,32 +20,44 @@
 -spec new(module(), [atom()]) -> ok.
 new(Mod, Opts) ->
     ok = table(),
-    ok = keep_cover(Mod),
-    ok = jhn_shadow:hide(Mod, ?MODULE, all),
     true = ets:insert(?TABLE, {{Mod, passthrough}, lists:member(passthrough, Opts)}),
-    ok.
+    case code:ensure_loaded(Mod) of
+        {module, Mod} ->
+            ok = keep_cover(Mod),
+            ok = jhn_shadow:hide(Mod, ?MODULE, all);
+        {error, _} ->
+            true = ets:insert(?TABLE, {{Mod, fake}, true}),
+            build(Mod, [])
+    end.
 
 -spec expect(module(), atom(), fun()) -> ok.
 expect(Mod, Name, Fun) when is_function(Fun) ->
+    ok = mocked(Mod),
     {arity, Arity} = erlang:fun_info(Fun, arity),
     true = ets:insert(?TABLE, {{Mod, Name, Arity}, {call, Fun}}),
-    ok.
+    rebuild(Mod).
 
 -spec expect(module(), atom(), arity(), term()) -> ok.
 expect(Mod, Name, Arity, Value) ->
+    ok = mocked(Mod),
     true = ets:insert(?TABLE, {{Mod, Name, Arity}, {value, Value}}),
-    ok.
+    rebuild(Mod).
 
--spec unload(module()) -> ok.
+-spec unload(module() | [module()]) -> ok.
+unload(Mods) when is_list(Mods) ->
+    _ = [ok = unload(Mod) || Mod <- Mods],
+    ok;
 unload(Mod) ->
-    ok = jhn_shadow:reveal(Mod),
-    ok = restore_cover(Mod),
+    ok = restore(Mod),
     true = ets:match_delete(?TABLE, {{Mod, '_'}, '_'}),
     true = ets:match_delete(?TABLE, {{Mod, '_', '_'}, '_'}),
     true = ets:match_delete(?TABLE, {{history, Mod, '_'}, '_'}),
     ok.
 
--spec reset(module()) -> ok.
+-spec reset(module() | [module()]) -> ok.
+reset(Mods) when is_list(Mods) ->
+    _ = [ok = reset(Mod) || Mod <- Mods],
+    ok;
 reset(Mod) ->
     true = ets:match_delete(?TABLE, {{history, Mod, '_'}, '_'}),
     ok.
@@ -104,12 +116,96 @@ run(Mod, Name, Args) ->
 record(Mod, Entry) ->
     true = ets:insert(?TABLE, {{history, Mod, erlang:unique_integer([monotonic])}, Entry}).
 
-matches('_', _Args) ->
+matches('_', _Value) ->
     true;
-matches(Pattern, Args) when length(Pattern) =:= length(Args) ->
-    lists:all(fun({P, A}) -> P =:= '_' orelse P =:= A end, lists:zip(Pattern, Args));
-matches(_, _) ->
-    false.
+matches([P | Ps], [V | Vs]) ->
+    matches(P, V) andalso matches(Ps, Vs);
+matches(Pattern, Value) when
+    is_tuple(Pattern), is_tuple(Value), tuple_size(Pattern) =:= tuple_size(Value)
+->
+    matches(tuple_to_list(Pattern), tuple_to_list(Value));
+matches(Pattern, Value) when
+    is_map(Pattern), is_map(Value), map_size(Pattern) =:= map_size(Value)
+->
+    lists:all(
+        fun({Key, P}) -> is_map_key(Key, Value) andalso matches(P, maps:get(Key, Value)) end,
+        maps:to_list(Pattern)
+    );
+matches(Pattern, Value) ->
+    Pattern =:= Value.
+
+restore(Mod) ->
+    case {flag(Mod, fake), flag(Mod, extended)} of
+        {true, _} ->
+            ok = jhn_shadow:unload_mod(Mod);
+        {false, true} ->
+            {Mod, Binary, File} = code:get_object_code(Mod),
+            {module, Mod} = code:load_binary(Mod, File, Binary),
+            ok = jhn_shadow:unload_mod(hidden(Mod)),
+            restore_cover(Mod);
+        {false, false} ->
+            ok = jhn_shadow:reveal(Mod),
+            restore_cover(Mod)
+    end.
+
+rebuild(Mod) ->
+    case flag(Mod, fake) of
+        true -> build(Mod, []);
+        false -> extend(Mod)
+    end.
+
+extend(Mod) ->
+    Missing = [
+        Function
+     || {Name, Arity} = Function <- expected(Mod),
+        not erlang:function_exported(Mod, Name, Arity)
+    ],
+    case Missing of
+        [] ->
+            ok;
+        [_ | _] ->
+            true = ets:insert(?TABLE, {{Mod, extended}, true}),
+            Originals = [
+                {Name, Arity}
+             || {Name, Arity} <- (hidden(Mod)):module_info(exports), Name =/= module_info
+            ],
+            build(Mod, Originals)
+    end.
+
+mocked(Mod) ->
+    ok = table(),
+    case ets:member(?TABLE, {Mod, passthrough}) of
+        true -> ok;
+        false -> new(Mod, [passthrough])
+    end.
+
+flag(Mod, Key) ->
+    ets:lookup(?TABLE, {Mod, Key}) =:= [{{Mod, Key}, true}].
+
+hidden(Mod) ->
+    binary_to_atom(<<"hidden_", (atom_to_binary(Mod))/binary>>).
+
+expected(Mod) ->
+    [
+        {Name, Arity}
+     || {{_, Name, Arity}, _} <- ets:match_object(?TABLE, {{Mod, '_', '_'}, '_'}),
+        is_atom(Name),
+        is_integer(Arity)
+    ].
+
+build(Mod, Originals) ->
+    Functions = [
+        lists:flatten(
+            io_lib:format("~p(~ts) -> asobi_mock:hide(~p, ~p, [~ts]).", [
+                Name, Args, Mod, Name, Args
+            ])
+        )
+     || {Name, Arity} <- lists:usort(Originals ++ expected(Mod)),
+        is_atom(Name),
+        is_integer(Arity),
+        Args <- [lists:join(", ", [[$A | integer_to_list(N)] || N <- lists:seq(1, Arity)])]
+    ],
+    ok = jhn_shadow:load_mod(Mod, Functions).
 
 keep_cover(Mod) ->
     case is_pid(whereis(cover_server)) andalso lists:member(Mod, covered()) of

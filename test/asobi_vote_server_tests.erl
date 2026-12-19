@@ -9,15 +9,15 @@
 %% --- Setup / Teardown ---
 
 setup() ->
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    meck:new(asobi_match_server, [no_link]),
-    meck:expect(asobi_match_server, broadcast_event, fun(_Pid, _Evt, _P) -> ok end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:new(asobi_match_server, [no_link]),
+    asobi_mock:expect(asobi_match_server, broadcast_event, fun(_Pid, _Evt, _P) -> ok end),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_match_server),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_match_server),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 start_vote() ->

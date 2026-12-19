@@ -27,8 +27,8 @@ setup() ->
     application:set_env(asobi, guest_reap_after, 60),
     asobi_extensions:reset(),
     asobi_fixture_erase:reset(),
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, all, fun(_Q) -> {ok, []} end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, all, fun(_Q) -> {ok, []} end),
     ok.
 
 cleanup(_) ->
@@ -36,7 +36,7 @@ cleanup(_) ->
         undefined -> ok;
         Pid when is_pid(Pid) -> gen_server:stop(Pid)
     end,
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_repo),
     _ = asobi_fixture_app:uninstall(asobi_fixture_quests),
     asobi_fixture_erase:reset(),
     asobi_extensions:reset(),
@@ -53,13 +53,13 @@ starts_without_guest_auth() ->
 sweep_skipped_when_disabled() ->
     {ok, _} = asobi_guest_reaper:start_link(),
     ?assertEqual({ok, 0}, asobi_guest_reaper:sweep_now()),
-    ?assertEqual(0, meck:num_calls(asobi_repo, all, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, all, '_')).
 
 sweep_runs_when_enabled_later() ->
     {ok, _} = asobi_guest_reaper:start_link(),
     application:set_env(asobi, guest_auth, true),
     ?assertEqual({ok, 0}, asobi_guest_reaper:sweep_now()),
-    ?assertEqual(1, meck:num_calls(asobi_repo, all, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, all, '_')).
 
 %% The reaper reads the composed flag, so a game that declares guest_auth in
 %% its Lua gets its guests reaped without the operator setting anything.
@@ -67,7 +67,7 @@ sweep_runs_on_a_script_declared_flag() ->
     {ok, _} = asobi_guest_reaper:start_link(),
     application:set_env(asobi, script_guest_auth, true),
     ?assertEqual({ok, 0}, asobi_guest_reaper:sweep_now()),
-    ?assertEqual(1, meck:num_calls(asobi_repo, all, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, all, '_')).
 
 %% And an operator that pinned guest auth off gets no sweep, whatever the
 %% bundle declared (ADR 0014).
@@ -76,13 +76,13 @@ operator_false_stops_the_sweep() ->
     application:set_env(asobi, script_guest_auth, true),
     application:set_env(asobi, guest_auth, false),
     ?assertEqual({ok, 0}, asobi_guest_reaper:sweep_now()),
-    ?assertEqual(0, meck:num_calls(asobi_repo, all, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, all, '_')).
 
 timer_sweep_self_corrects() ->
     application:set_env(asobi, guest_reap_interval_ms, 25),
     {ok, _} = asobi_guest_reaper:start_link(),
     application:set_env(asobi, guest_auth, true),
-    ?wait_until(meck:num_calls(asobi_repo, all, '_') > 0, 5000).
+    ?wait_until(asobi_mock:num_calls(asobi_repo, all, '_') > 0, 5000).
 
 %% asobi#369. An extension row foreign-keying into players.id is ON DELETE NO
 %% ACTION, exactly like core's own children, so without running the extension's
@@ -96,7 +96,7 @@ extension_erases_first() ->
     application:set_env(asobi, guest_auth, true),
     ?assertEqual({ok, 1}, asobi_guest_reaper:sweep_now()),
     ?assertEqual([{quests, ~"p-1"}], asobi_fixture_erase:calls()),
-    ?assertEqual(1, meck:num_calls(asobi_repo, delete, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, delete, '_')).
 
 %% Atomic. The extension refuses, the assertion inside the transaction raises,
 %% and core never deletes a row - so the player survives intact rather than
@@ -108,12 +108,12 @@ refusing_extension_aborts_reap() ->
     {ok, _} = asobi_guest_reaper:start_link(),
     application:set_env(asobi, guest_auth, true),
     ?assertEqual({ok, 0}, asobi_guest_reaper:sweep_now()),
-    ?assertEqual(0, meck:num_calls(asobi_repo, delete, '_')),
-    ?assertEqual(0, meck:num_calls(asobi_repo, delete_all, '_')),
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, delete, '_')),
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, delete_all, '_')),
     %% Including the two sever steps: an extension that refuses must not leave
     %% `iap_transactions` or `groups.creator_id` nulled on a player who then
     %% survives.
-    ?assertEqual(0, meck:num_calls(asobi_repo, update_all, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_repo, update_all, '_')).
 
 install_quests() ->
     ok = asobi_fixture_app:install(
@@ -128,13 +128,13 @@ install_quests() ->
 %% exists and runs against a real database. What they do cover is the ordering
 %% and the abort, which need no schema.
 expect_one_reapable_guest() ->
-    meck:expect(asobi_repo, all, fun(_Q) ->
+    asobi_mock:expect(asobi_repo, all, fun(_Q) ->
         {ok, [#{player_id => ~"p-1", provider => ~"guest"}]}
     end),
-    meck:expect(asobi_repo, get, fun(asobi_player, ~"p-1") ->
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, ~"p-1") ->
         {ok, #{id => ~"p-1", hashed_password => undefined}}
     end),
-    meck:expect(asobi_repo, update_all, fun(_Q, _Updates) -> {ok, 0} end),
-    meck:expect(asobi_repo, delete_all, fun(_Q) -> {ok, 1} end),
-    meck:expect(asobi_repo, delete, fun(asobi_player, _Player) -> {ok, #{}} end),
-    meck:expect(asobi_repo, transaction, fun(Fun) -> Fun() end).
+    asobi_mock:expect(asobi_repo, update_all, fun(_Q, _Updates) -> {ok, 0} end),
+    asobi_mock:expect(asobi_repo, delete_all, fun(_Q) -> {ok, 1} end),
+    asobi_mock:expect(asobi_repo, delete, fun(asobi_player, _Player) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, transaction, fun(Fun) -> Fun() end).

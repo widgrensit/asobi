@@ -12,15 +12,15 @@ setup() ->
         undefined -> ets:new(?TAB, [named_table, public, duplicate_bag]);
         _ -> ets:delete_all_objects(?TAB)
     end,
-    meck:new(kura_db, [passthrough, no_link]),
-    meck:expect(kura_db, query, fun(_Repo, SQL, Params, _Shown) ->
+    asobi_mock:new(kura_db, [passthrough, no_link]),
+    asobi_mock:expect(kura_db, query, fun(_Repo, SQL, Params, _Shown) ->
         ets:insert(?TAB, {iolist_to_binary(SQL), Params}),
         #{rows => [#{games_played => 1}]}
     end),
     ok.
 
 cleanup(_) ->
-    meck:unload(kura_db),
+    asobi_mock:unload(kura_db),
     ok.
 
 increment_test_() ->

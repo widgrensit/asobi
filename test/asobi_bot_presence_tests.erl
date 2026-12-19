@@ -45,13 +45,13 @@ setup() ->
         undefined -> {ok, _} = pg:start(nova_scope);
         _ -> ok
     end,
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    meck:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 %% --- track/2 vs track_bot/2 ---

@@ -15,11 +15,11 @@ setup() ->
     application:set_env(asobi, steam_api_key, ~"test-key"),
     application:set_env(asobi, steam_app_id, ~"480"),
     application:unset_env(asobi, steam_identity),
-    meck:new(httpc, [unstick, no_link]),
+    asobi_mock:new(httpc, [unstick, no_link]),
     ok.
 
 cleanup(_) ->
-    meck:unload(httpc),
+    asobi_mock:unload(httpc),
     application:unset_env(asobi, steam_api_key),
     application:unset_env(asobi, steam_app_id),
     application:unset_env(asobi, steam_identity),
@@ -61,7 +61,7 @@ publisher_banned_rejected() ->
 identity_param_included_when_configured() ->
     application:set_env(asobi, steam_identity, ~"asobi-prod"),
     Self = self(),
-    meck:expect(httpc, request, fun(get, {Url, _H}, _O, _P) ->
+    asobi_mock:expect(httpc, request, fun(get, {Url, _H}, _O, _P) ->
         Self ! {url, list_to_binary(Url)},
         {ok, {{"HTTP/1.1", 200, "OK"}, [], auth_body(#{~"result" => ~"OK", ~"steamid" => ~"1"})}}
     end),
@@ -75,7 +75,7 @@ identity_param_included_when_configured() ->
 %% options reach httpc rather than the fail-open default (#171).
 outbound_call_sets_tls_options() ->
     Self = self(),
-    meck:expect(httpc, request, fun(get, {_Url, _H}, Opts, _P) ->
+    asobi_mock:expect(httpc, request, fun(get, {_Url, _H}, Opts, _P) ->
         Self ! {opts, Opts},
         {ok, {{"HTTP/1.1", 200, "OK"}, [], auth_body(#{~"result" => ~"OK", ~"steamid" => ~"1"})}}
     end),
@@ -89,7 +89,7 @@ outbound_call_sets_tls_options() ->
 
 %% Route both Steam calls (ticket auth + optional profile fetch) to canned bodies.
 stub_steam(Params) ->
-    meck:expect(httpc, request, fun(get, {Url, _H}, _O, _P) ->
+    asobi_mock:expect(httpc, request, fun(get, {Url, _H}, _O, _P) ->
         Body =
             case binary:match(list_to_binary(Url), ~"GetPlayerSummaries") of
                 nomatch -> auth_body(Params);

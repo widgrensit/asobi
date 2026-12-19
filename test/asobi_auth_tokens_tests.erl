@@ -17,14 +17,14 @@ issue_test_() ->
     ]}.
 
 setup_refresh() ->
-    meck:new(nova_auth_refresh, [non_strict]),
-    meck:expect(nova_auth_refresh, generate_pair, fun(asobi_auth, _Player) ->
+    asobi_mock:new(nova_auth_refresh, [non_strict]),
+    asobi_mock:expect(nova_auth_refresh, generate_pair, fun(asobi_auth, _Player) ->
         {ok, #{access_token => ~"access-1", refresh_token => ~"refresh-1"}}
     end),
     [nova_auth_refresh].
 
 cleanup(Mods) ->
-    [meck:unload(M) || M <- Mods],
+    [asobi_mock:unload(M) || M <- Mods],
     ok.
 
 issue_returns_the_pair_and_player_id() ->
@@ -57,7 +57,7 @@ issue_lets_extra_override_the_base_body() ->
 %% A token-store failure must not leak the reason to the client, and must
 %% not be reported as a successful login.
 issue_degrades_to_500_on_generate_failure() ->
-    meck:expect(nova_auth_refresh, generate_pair, fun(_, _) -> {error, redis_down} end),
+    asobi_mock:expect(nova_auth_refresh, generate_pair, fun(_, _) -> {error, redis_down} end),
     Result = asobi_auth_tokens:issue(#{id => ~"p1"}, 200),
     ?assertEqual({asobi_error, ~"auth.token_issue_failed"}, Result),
     ?assertEqual(500, asobi_error:status(~"auth.token_issue_failed")).
@@ -71,34 +71,34 @@ revoke_test_() ->
     ]}.
 
 setup_revoke() ->
-    meck:new(nova_auth_refresh, [non_strict]),
-    meck:expect(nova_auth_refresh, delete_access_token, fun(asobi_auth, _Token) -> ok end),
-    meck:new(asobi_auth_cache, [passthrough]),
-    meck:expect(asobi_auth_cache, invalidate, fun(_Token) -> ok end),
+    asobi_mock:new(nova_auth_refresh, [non_strict]),
+    asobi_mock:expect(nova_auth_refresh, delete_access_token, fun(asobi_auth, _Token) -> ok end),
+    asobi_mock:new(asobi_auth_cache, [passthrough]),
+    asobi_mock:expect(asobi_auth_cache, invalidate, fun(_Token) -> ok end),
     [nova_auth_refresh, asobi_auth_cache].
 
 req(Headers) -> #{headers => Headers}.
 
 revoke_deletes_and_invalidates_a_bearer_token() ->
-    meck:reset(nova_auth_refresh),
-    meck:reset(asobi_auth_cache),
+    asobi_mock:reset(nova_auth_refresh),
+    asobi_mock:reset(asobi_auth_cache),
     ?assertEqual(ok, asobi_auth_tokens:revoke_access(req(#{~"authorization" => ~"Bearer abc"}))),
-    ?assert(meck:called(nova_auth_refresh, delete_access_token, [asobi_auth, ~"abc"])),
-    ?assert(meck:called(asobi_auth_cache, invalidate, [~"abc"])).
+    ?assert(asobi_mock:called(nova_auth_refresh, delete_access_token, [asobi_auth, ~"abc"])),
+    ?assert(asobi_mock:called(asobi_auth_cache, invalidate, [~"abc"])).
 
 revoke_ignores_a_non_bearer_scheme() ->
-    meck:reset(asobi_auth_cache),
+    asobi_mock:reset(asobi_auth_cache),
     ?assertEqual(ok, asobi_auth_tokens:revoke_access(req(#{~"authorization" => ~"Basic abc"}))),
-    ?assertEqual(0, meck:num_calls(asobi_auth_cache, invalidate, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_auth_cache, invalidate, '_')).
 
 revoke_ignores_a_missing_header() ->
-    meck:reset(asobi_auth_cache),
+    asobi_mock:reset(asobi_auth_cache),
     ?assertEqual(ok, asobi_auth_tokens:revoke_access(req(#{}))),
-    ?assertEqual(0, meck:num_calls(asobi_auth_cache, invalidate, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_auth_cache, invalidate, '_')).
 
 %% "Bearer " with nothing after it is an empty token, not a valid one -
 %% it must not reach the store as a lookup for the empty string.
 revoke_ignores_a_bare_bearer_prefix() ->
-    meck:reset(asobi_auth_cache),
+    asobi_mock:reset(asobi_auth_cache),
     ?assertEqual(ok, asobi_auth_tokens:revoke_access(req(#{~"authorization" => ~"Bearer"}))),
-    ?assertEqual(0, meck:num_calls(asobi_auth_cache, invalidate, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_auth_cache, invalidate, '_')).

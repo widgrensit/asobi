@@ -11,22 +11,22 @@ setup() ->
         undefined -> pg:start_link(nova_scope);
         _ -> ok
     end,
-    meck:new(asobi_repo, [no_link, non_strict]),
-    meck:expect(asobi_repo, insert, fun(_) -> {ok, #{}} end),
-    meck:expect(asobi_repo, insert, fun(_, _) -> {ok, #{}} end),
-    meck:new(asobi_presence, [no_link, non_strict]),
-    meck:expect(asobi_presence, send, fun(_, _) -> ok end),
-    meck:new(asobi_zone_snapshotter, [no_link, non_strict]),
-    meck:expect(asobi_zone_snapshotter, load_snapshots, fun(_) -> {ok, #{}} end),
-    meck:expect(asobi_zone_snapshotter, delete_world, fun(_) -> ok end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(_) -> ok end),
-    meck:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
+    asobi_mock:new(asobi_repo, [no_link, non_strict]),
+    asobi_mock:expect(asobi_repo, insert, fun(_) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_, _) -> {ok, #{}} end),
+    asobi_mock:new(asobi_presence, [no_link, non_strict]),
+    asobi_mock:expect(asobi_presence, send, fun(_, _) -> ok end),
+    asobi_mock:new(asobi_zone_snapshotter, [no_link, non_strict]),
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshots, fun(_) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_zone_snapshotter, delete_world, fun(_) -> ok end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(_) -> ok end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_zone_snapshotter),
-    meck:unload(asobi_presence),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_zone_snapshotter),
+    asobi_mock:unload(asobi_presence),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 world_config() ->

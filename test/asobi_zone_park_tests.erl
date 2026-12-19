@@ -59,10 +59,10 @@ zone_park_test_() ->
 %% The half that was missing: the reap path already snapshotted everything a
 %% zone held, it just could never run for a zone that held anything.
 park_snapshots_entities() ->
-    meck:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
     Self = self(),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
         Self ! {snapshot, Data},
         ok
     end),
@@ -79,17 +79,17 @@ park_snapshots_entities() ->
         end,
         ?assertEqual(ok, await_down(Pid, 1000))
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 park_restores_entities() ->
-    meck:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
     Self = self(),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
         Self ! {snapshot, Data},
         ok
     end),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
     try
         Pid = start_zone(#{persistence => true, game_module => asobi_zone_ctx_test_game}),
         asobi_zone:add_entity(Pid, ~"rock1", #{x => 1.0, y => 1.0, type => ~"rock"}),
@@ -101,21 +101,21 @@ park_restores_entities() ->
             after 1000 -> #{}
             end,
         ?assertEqual(ok, await_down(Pid, 1000)),
-        meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {ok, Snapshot} end),
+        asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {ok, Snapshot} end),
         Pid2 = start_zone(#{persistence => true, game_module => asobi_zone_ctx_test_game}),
         ok = asobi_zone:sync(Pid2),
         ?assert(maps:is_key(~"rock1", asobi_zone:get_entities(Pid2))),
         gen_server:stop(Pid2)
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 %% Non-persistent worlds get the smaller half: no entities, but somewhere to
 %% leave "what was true here" that outlives the VM.
 park_stashes_zone_state() ->
     Self = self(),
-    meck:new(asobi_zone_manager, [passthrough]),
-    meck:expect(asobi_zone_manager, park_state, fun(_Ref, Coords, ZoneState) ->
+    asobi_mock:new(asobi_zone_manager, [passthrough]),
+    asobi_mock:expect(asobi_zone_manager, park_state, fun(_Ref, Coords, ZoneState) ->
         Self ! {parked, Coords, ZoneState},
         ok
     end),
@@ -134,19 +134,19 @@ park_stashes_zone_state() ->
             ?assert(false)
         end
     after
-        meck:unload(asobi_zone_manager)
+        asobi_mock:unload(asobi_zone_manager)
     end.
 
 persistent_park_does_not_stash() ->
     Self = self(),
-    meck:new(asobi_zone_manager, [passthrough]),
-    meck:expect(asobi_zone_manager, park_state, fun(_Ref, Coords, ZoneState) ->
+    asobi_mock:new(asobi_zone_manager, [passthrough]),
+    asobi_mock:expect(asobi_zone_manager, park_state, fun(_Ref, Coords, ZoneState) ->
         Self ! {parked, Coords, ZoneState},
         ok
     end),
-    meck:new(asobi_zone_snapshotter, [passthrough]),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(_) -> ok end),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(_) -> ok end),
     try
         Pid = start_zone(#{
             persistence => true,
@@ -161,8 +161,8 @@ persistent_park_does_not_stash() ->
         after 100 -> ok
         end
     after
-        meck:unload(asobi_zone_snapshotter),
-        meck:unload(asobi_zone_manager)
+        asobi_mock:unload(asobi_zone_snapshotter),
+        asobi_mock:unload(asobi_zone_manager)
     end.
 
 populated_zone_parks() ->

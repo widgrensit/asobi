@@ -28,16 +28,16 @@ setup() ->
         ],
         whereis(Name) =:= undefined andalso started(Start)
     ],
-    meck:new(asobi_repo, [no_link]),
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    meck:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
-    meck:new(asobi_presence, [non_strict, no_link]),
-    meck:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    asobi_mock:new(asobi_presence, [non_strict, no_link]),
+    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     Started.
 
 cleanup(Started) ->
-    meck:unload(asobi_presence),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_presence),
+    asobi_mock:unload(asobi_repo),
     lists:foreach(fun stop_named/1, lists:reverse(Started)),
     ok.
 

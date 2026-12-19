@@ -10,11 +10,11 @@
 %% "friend id must exist" check is exercised elsewhere in this suite.
 
 setup() ->
-    meck:new(asobi_repo, [no_link]),
+    asobi_mock:new(asobi_repo, [no_link]),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_repo),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 dm_acl_test_() ->
@@ -30,19 +30,19 @@ dm_acl_test_() ->
     ]}.
 
 dm_member_authorized() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, _Id) -> {ok, #{}} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, _Id) -> {ok, #{}} end),
     ?assert(asobi_chat_acl:authorized(~"dm:alice:bob", ~"alice")),
     ?assert(asobi_chat_acl:authorized(~"dm:alice:bob", ~"bob")).
 
 dm_third_party_rejected() ->
     %% Neither "eve" nor "" is a named participant, so dm_authorized/3 must
     %% short-circuit to `false` without ever consulting the player registry.
-    meck:expect(asobi_repo, get, fun(asobi_player, _Id) -> error(should_not_be_called) end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, _Id) -> error(should_not_be_called) end),
     ?assertNot(asobi_chat_acl:authorized(~"dm:alice:bob", ~"eve")),
     ?assertNot(asobi_chat_acl:authorized(~"dm:alice:bob", ~"")).
 
 dm_substring_does_not_grant_access() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, _Id) -> error(should_not_be_called) end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, _Id) -> error(should_not_be_called) end),
     ?assertNot(asobi_chat_acl:authorized(~"dm:alice:bob", ~"ali")),
     ?assertNot(asobi_chat_acl:authorized(~"dm:alice:bob", ~"alicee")).
 
@@ -50,7 +50,7 @@ dm_substring_does_not_grant_access() ->
 %% authenticated player mint an unbounded number of `dm:<self>:<anything>`
 %% channel ids by varying the second segment - none of them a real player.
 dm_unknown_participant_rejected() ->
-    meck:expect(asobi_repo, get, fun(asobi_player, _Id) -> {error, not_found} end),
+    asobi_mock:expect(asobi_repo, get, fun(asobi_player, _Id) -> {error, not_found} end),
     ?assertNot(asobi_chat_acl:authorized(~"dm:alice:not_a_real_player", ~"alice")),
     ?assertNot(asobi_chat_acl:authorized(~"dm:not_a_real_player:alice", ~"alice")).
 

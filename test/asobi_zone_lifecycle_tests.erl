@@ -65,10 +65,10 @@ dump_zone_state_strips_runtime() ->
     %% The motivating bug: a live runtime in zone_state cannot survive jsonb.
     %% Snapshots must route through dump_zone_state, which drops it. Drive the
     %% real terminate snapshot path; no DB needed.
-    meck:new(asobi_zone_snapshotter, [passthrough]),
+    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
     Self = self(),
-    meck:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
-    meck:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
+    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Data) ->
         Self ! {snapshot, Data},
         ok
     end),
@@ -84,7 +84,7 @@ dump_zone_state_strips_runtime() ->
             ?assert(false)
         end
     after
-        meck:unload(asobi_zone_snapshotter)
+        asobi_mock:unload(asobi_zone_snapshotter)
     end.
 
 %% asobi#252 code review: asobi_script_log_limiter:forget/1 is called from

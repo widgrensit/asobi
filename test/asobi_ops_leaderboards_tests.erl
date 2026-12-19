@@ -17,18 +17,18 @@ boards_test_() ->
     ]}.
 
 setup_repo() ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:new(asobi_leaderboard_server, [passthrough]),
-    meck:expect(asobi_leaderboard_server, live_boards, fun() -> [] end),
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:new(asobi_leaderboard_server, [passthrough]),
+    asobi_mock:expect(asobi_leaderboard_server, live_boards, fun() -> [] end),
     ok.
 
 cleanup_repo(_) ->
-    catch meck:unload(asobi_repo),
-    catch meck:unload(asobi_leaderboard_server),
+    catch asobi_mock:unload(asobi_repo),
+    catch asobi_mock:unload(asobi_leaderboard_server),
     ok.
 
 expect_groups(Rows) ->
-    meck:expect(asobi_repo, all, fun(_Query) -> {ok, Rows} end).
+    asobi_mock:expect(asobi_repo, all, fun(_Query) -> {ok, Rows} end).
 
 group_row(Id, Entries, TopScore) ->
     #{
@@ -43,14 +43,14 @@ group_row(Id, Entries, TopScore) ->
 %% ship a row per board id ever written.
 enumeration_is_grouped_and_capped() ->
     expect_groups([]),
-    meck:reset(asobi_repo),
+    asobi_mock:reset(asobi_repo),
     {ok, _} = asobi_leaderboards:boards(),
     %% Exactly one call, which is what "grouped and capped" means and why
-    %% meck:reset/1 is above: an added asobi_repo:one/1 must fail here.
-    ?assertMatch([_], meck:history(asobi_repo)),
+    %% asobi_mock:reset/1 is above: an added asobi_repo:one/1 must fail here.
+    ?assertMatch([_], asobi_mock:history(asobi_repo)),
     [Query] = [
         Q
-     || {_, {asobi_repo, all, [Q]}, _} <- meck:history(asobi_repo), is_record(Q, kura_query)
+     || {_, {asobi_repo, all, [Q]}, _} <- asobi_mock:history(asobi_repo), is_record(Q, kura_query)
     ],
     ?assertEqual([leaderboard_id], Query#kura_query.group_bys),
     ?assertEqual([{leaderboard_id, asc}], Query#kura_query.order_bys),
@@ -69,7 +69,7 @@ persisted_board_is_summarised() ->
 %% already read from does not exist.
 live_board_without_rows_is_listed() ->
     expect_groups([]),
-    meck:expect(asobi_leaderboard_server, live_boards, fun() -> [~"fresh"] end),
+    asobi_mock:expect(asobi_leaderboard_server, live_boards, fun() -> [~"fresh"] end),
     {ok, [Board]} = asobi_leaderboards:boards(),
     ?assertEqual(
         #{board_id => ~"fresh", entries => 0, top_score => null, updated_at => null, live => true},
@@ -78,7 +78,7 @@ live_board_without_rows_is_listed() ->
 
 persisted_board_is_flagged_live() ->
     expect_groups([group_row(~"arena", 12, 900), group_row(~"duel", 3, 10)]),
-    meck:expect(asobi_leaderboard_server, live_boards, fun() -> [~"arena"] end),
+    asobi_mock:expect(asobi_leaderboard_server, live_boards, fun() -> [~"arena"] end),
     {ok, Boards} = asobi_leaderboards:boards(),
     ?assertEqual(2, length(Boards)),
     ?assertEqual([{~"arena", true}, {~"duel", false}], [
@@ -87,7 +87,7 @@ persisted_board_is_flagged_live() ->
     ]).
 
 repo_error_is_reported_not_swallowed() ->
-    meck:expect(asobi_repo, all, fun(_Query) -> {error, closed} end),
+    asobi_mock:expect(asobi_repo, all, fun(_Query) -> {error, closed} end),
     ?assertEqual({error, closed}, asobi_leaderboards:boards()),
     ?assertEqual(
         {error, {query_failed, closed}}, asobi_ops_leaderboards:boards(#{})

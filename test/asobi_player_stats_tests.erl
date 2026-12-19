@@ -12,15 +12,15 @@ setup() ->
         undefined -> ets:new(?SQL_TAB, [named_table, public, duplicate_bag]);
         _ -> ets:delete_all_objects(?SQL_TAB)
     end,
-    meck:new(kura_db, [passthrough, no_link]),
-    meck:expect(kura_db, query, fun(_Repo, SQL, [PlayerId, Win, Loss]) ->
+    asobi_mock:new(kura_db, [passthrough, no_link]),
+    asobi_mock:expect(kura_db, query, fun(_Repo, SQL, [PlayerId, Win, Loss]) ->
         ets:insert(?SQL_TAB, {PlayerId, Win, Loss, iolist_to_binary(SQL)}),
         #{num_rows => 1}
     end),
     ok.
 
 cleanup(_) ->
-    meck:unload(kura_db),
+    asobi_mock:unload(kura_db),
     ok.
 
 record(Participants, Result) ->
@@ -90,7 +90,7 @@ no_outcome() ->
 
 sql_increments() ->
     ok = asobi_player_stats:record_match([~"p1"], #{winner => ~"p1"}),
-    [{_, _, _, SQL}] = ets:tab2list(?SQL_TAB),
+    [{_, _, _, <<_/binary>> = SQL}] = ets:tab2list(?SQL_TAB),
     ?assertNotEqual(nomatch, binary:match(SQL, ~"games_played = games_played + 1")),
     ?assertNotEqual(nomatch, binary:match(SQL, ~"wins = wins + $2")),
     ?assertNotEqual(nomatch, binary:match(SQL, ~"losses = losses + $3")),
@@ -102,13 +102,13 @@ sql_increments() ->
 %% for the player and never lets an insert failure escape.
 
 init_setup() ->
-    meck:new(asobi_repo, [no_link]),
-    meck:new(kura_changeset, [passthrough, no_link]),
+    asobi_mock:new(asobi_repo, [no_link]),
+    asobi_mock:new(kura_changeset, [passthrough, no_link]),
     ok.
 
 init_cleanup(_) ->
-    meck:unload(kura_changeset),
-    meck:unload(asobi_repo),
+    asobi_mock:unload(kura_changeset),
+    asobi_mock:unload(asobi_repo),
     ok.
 
 init_test_() ->
@@ -119,17 +119,17 @@ init_test_() ->
     ]}.
 
 init_casts_and_returns_ok() ->
-    meck:expect(asobi_repo, insert, fun(_CS) -> {ok, inserted} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, inserted} end),
     PlayerId = asobi_id:generate(),
     ?assertEqual(ok, asobi_player_stats:init(PlayerId)),
     ?assert(
-        meck:called(
+        asobi_mock:called(
             kura_changeset, cast, [asobi_player_stats, #{}, #{player_id => PlayerId}, [player_id]]
         )
     ),
-    ?assertEqual(1, meck:num_calls(asobi_repo, insert, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, insert, '_')).
 
 init_swallows_insert_error() ->
-    meck:expect(asobi_repo, insert, fun(_CS) -> {error, boom} end),
+    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {error, boom} end),
     ?assertEqual(ok, asobi_player_stats:init(asobi_id:generate())),
-    ?assertEqual(1, meck:num_calls(asobi_repo, insert, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, insert, '_')).
