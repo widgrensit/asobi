@@ -50,7 +50,7 @@ reset(Mod) ->
     true = ets:match_delete(?TABLE, {{history, Mod, '_'}, '_'}),
     ok.
 
--spec history(module()) -> [tuple()].
+-spec history(module()) -> [dynamic()].
 history(Mod) ->
     [Call || {_, Call} <- ets:match_object(?TABLE, {{history, Mod, '_'}, '_'}), is_tuple(Call)].
 
