@@ -528,18 +528,18 @@ create_retries_on_username_collision(Config) ->
     %% would make this test flaky against future code that also asks crypto
     %% for 8 random bytes.
     Counter = counters:new(1, []),
-    meck:new(asobi_id, [passthrough]),
-    meck:expect(asobi_id, rand_suffix, fun
+    asobi_mock:new(asobi_id, [passthrough]),
+    asobi_mock:expect(asobi_id, rand_suffix, fun
         (8) ->
             case counters:get(Counter, 1) of
                 0 ->
                     counters:add(Counter, 1, 1),
                     CollisionSuffix;
                 _ ->
-                    meck:passthrough([8])
+                    asobi_mock:passthrough([8])
             end;
         (N) ->
-            meck:passthrough([N])
+            asobi_mock:passthrough([N])
     end),
     try
         {ok, R} = create(device_id(), secret(), Config),
@@ -548,7 +548,7 @@ create_retries_on_username_collision(Config) ->
         ?assert(is_binary(Pid)),
         ?assertNotEqual(CollisionUsername, Username)
     after
-        meck:unload(asobi_id)
+        asobi_mock:unload(asobi_id)
     end,
     Config.
 
@@ -556,19 +556,19 @@ create_retries_on_username_collision(Config) ->
 %% format/length validation) must 500 immediately rather than burn all 3
 %% retry attempts on a failure retrying can never fix.
 create_no_retry_on_non_unique_username_error(Config) ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, insert, fun
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, insert, fun
         (#kura_changeset{schema = asobi_player} = CS) ->
             {error, kura_changeset:add_error(CS, username, ~"is reserved")};
         (CS) ->
-            meck:passthrough([CS])
+            asobi_mock:passthrough([CS])
     end),
     try
         {ok, R} = create(device_id(), secret(), Config),
         ?assertStatus(500, R),
-        ?assertEqual(1, meck:num_calls(asobi_repo, insert, '_'))
+        ?assertEqual(1, asobi_mock:num_calls(asobi_repo, insert, '_'))
     after
-        meck:unload(asobi_repo)
+        asobi_mock:unload(asobi_repo)
     end,
     Config.
 
@@ -594,14 +594,14 @@ a_full_deployment_says_capacity_reached(Config) ->
 %% deployment, and answering as though it were is what made the original report
 %% undiagnosable. Still a refusal - the cap fails closed - under its own code.
 an_uncountable_table_says_unavailable_not_capacity(Config) ->
-    meck:new(asobi_guest_reaper, [passthrough]),
-    meck:expect(asobi_guest_reaper, cached_unlinked_count, fun() -> unknown end),
+    asobi_mock:new(asobi_guest_reaper, [passthrough]),
+    asobi_mock:expect(asobi_guest_reaper, cached_unlinked_count, fun() -> unknown end),
     try
         {ok, R} = create(device_id(), secret(), Config),
         ?assertStatus(503, R),
         ?assertMatch(#{~"error" := #{~"code" := ~"guest.unavailable"}}, nova_test:json(R))
     after
-        meck:unload(asobi_guest_reaper)
+        asobi_mock:unload(asobi_guest_reaper)
     end,
     Config.
 
@@ -641,21 +641,21 @@ a_saturated_global_limiter_says_rate_limited(Config) ->
 %% one attempt per window whichever way the query goes.
 a_failing_count_is_asked_once_per_ttl(Config) ->
     application:set_env(asobi, guest_unlinked_count_ttl_ms, 60000),
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, aggregate, fun(_Q, count) -> {error, timeout} end),
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, aggregate, fun(_Q, count) -> {error, timeout} end),
     try
         ets:delete_all_objects(asobi_guest_count_cache),
         ?assertEqual(unknown, asobi_guest_reaper:cached_unlinked_count()),
         ?assertEqual(unknown, asobi_guest_reaper:cached_unlinked_count()),
         ?assertEqual(unknown, asobi_guest_reaper:cached_unlinked_count()),
-        ?assertEqual(1, meck:num_calls(asobi_repo, aggregate, '_')),
+        ?assertEqual(1, asobi_mock:num_calls(asobi_repo, aggregate, '_')),
 
         %% And the create path still refuses, under the honest code.
         {ok, R} = create(device_id(), secret(), Config),
         ?assertStatus(503, R),
         ?assertMatch(#{~"error" := #{~"code" := ~"guest.unavailable"}}, nova_test:json(R))
     after
-        meck:unload(asobi_repo),
+        asobi_mock:unload(asobi_repo),
         ets:delete_all_objects(asobi_guest_count_cache),
         application:unset_env(asobi, guest_unlinked_count_ttl_ms)
     end,
