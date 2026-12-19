@@ -9,6 +9,7 @@ tests pin that contract so the bug can never sneak back in unnoticed.
 """.
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
@@ -443,16 +444,8 @@ create_world_anonymous_bypasses_player_cap(_Config) ->
         application:unset_env(asobi, world_max_per_player)
     end.
 
-wait_until_player_count(_Player, _Target, 0) ->
-    ct:fail("player owned-world count never reached target");
 wait_until_player_count(Player, Target, N) ->
-    case asobi_world_lobby:player_owned_world_count(Player) of
-        Target ->
-            ok;
-        _ ->
-            timer:sleep(20),
-            wait_until_player_count(Player, Target, N - 1)
-    end.
+    ?wait_until(asobi_world_lobby:player_owned_world_count(Player) =:= Target, N * 20).
 
 %% --- helpers ---
 
@@ -471,30 +464,20 @@ cleanup_worlds() ->
             ok;
         _ ->
             Children = supervisor:which_children(asobi_world_instance_sup),
-            [
-                supervisor:terminate_child(asobi_world_instance_sup, Pid)
-             || {_, Pid, _, _} <- Children, is_pid(Pid)
-            ],
-            timer:sleep(20),
-            ok
+            Pids = [Pid || {_, Pid, _, _} <- Children, is_pid(Pid)],
+            [supervisor:terminate_child(asobi_world_instance_sup, Pid) || Pid <- Pids],
+            ?wait_until([] =:= [Pid || Pid <- pg_members(), lists:member(Pid, Pids)])
     end.
 
-wait_until_running(WorldId) ->
-    wait_until_running(WorldId, 50).
+%% pg drops a dead member asynchronously, after terminate_child has returned.
+pg_members() ->
+    lists:append([pg:get_members(nova_scope, Group) || Group <- pg:which_groups(nova_scope)]).
 
-wait_until_running(_WorldId, 0) ->
-    ct:fail("world never reached running state");
-wait_until_running(WorldId, N) ->
+wait_until_running(WorldId) ->
+    ?wait_until(world_status(WorldId) =:= running, 1000).
+
+world_status(WorldId) ->
     case asobi_world_server:whereis(WorldId) of
-        {ok, Pid} ->
-            case asobi_world_server:get_info(Pid) of
-                #{status := running} ->
-                    ok;
-                _ ->
-                    timer:sleep(20),
-                    wait_until_running(WorldId, N - 1)
-            end;
-        error ->
-            timer:sleep(20),
-            wait_until_running(WorldId, N - 1)
+        {ok, Pid} -> maps:get(status, asobi_world_server:get_info(Pid), undefined);
+        error -> undefined
     end.

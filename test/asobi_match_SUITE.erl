@@ -1,6 +1,7 @@
 -module(asobi_match_SUITE).
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -46,7 +47,7 @@ match_lifecycle(Config) ->
     ?assertMatch(#{status := waiting, player_count := 0}, Info),
     ok = asobi_match_server:join(Pid, ~"player1"),
     ok = asobi_match_server:join(Pid, ~"player2"),
-    timer:sleep(100),
+    running(Pid),
     Info2 = asobi_match_server:get_info(Pid),
     ?assertMatch(#{status := running, player_count := 2}, Info2),
     Config.
@@ -61,7 +62,7 @@ match_join_leave(Config) ->
     ok = asobi_match_server:join(Pid, ~"player1"),
     ok = asobi_match_server:join(Pid, ~"player2"),
     asobi_match_server:leave(Pid, ~"player1"),
-    timer:sleep(50),
+    ?wait_until(maps:get(player_count, asobi_match_server:get_info(Pid)) =:= 1),
     Info = asobi_match_server:get_info(Pid),
     ?assertMatch(#{player_count := 1}, Info),
     Config.
@@ -111,9 +112,9 @@ match_invalid_input_survives(_Config) ->
     true = is_pid(Pid),
     ok = asobi_match_server:join(Pid, ~"player1"),
     ok = asobi_match_server:join(Pid, ~"player2"),
-    timer:sleep(100),
+    running(Pid),
     asobi_match_server:handle_input(Pid, ~"player1", #{~"action" => ~"invalid"}),
-    timer:sleep(100),
+    _ = ?wait_match({running, #{input_queue := []}}, sys:get_state(Pid)),
     %% Match should still be running
     Info = asobi_match_server:get_info(Pid),
     ?assertMatch(#{status := running}, Info).
@@ -127,6 +128,11 @@ match_tick_executes(_Config) ->
     }),
     true = is_pid(Pid),
     ok = asobi_match_server:join(Pid, ~"player1"),
-    timer:sleep(300),
+    _ = ?wait_match(
+        {running, #{game_state := #{tick_count := Ticks}}} when Ticks >= 5, sys:get_state(Pid)
+    ),
     Info = asobi_match_server:get_info(Pid),
     ?assertMatch(#{status := running}, Info).
+
+running(Pid) ->
+    ?wait_until(maps:get(status, asobi_match_server:get_info(Pid)) =:= running).

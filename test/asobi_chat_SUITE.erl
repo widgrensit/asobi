@@ -1,6 +1,7 @@
 -module(asobi_chat_SUITE).
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -39,7 +40,7 @@ message_buffer(Config) ->
         end,
         lists:seq(1, 5)
     ),
-    timer:sleep(50),
+    ?wait_until(length(asobi_chat_channel:get_history(ChannelId, 3)) =:= 3),
     History = asobi_chat_channel:get_history(ChannelId, 3),
     ?assertEqual(3, length(History)),
     asobi_chat_channel:leave(ChannelId, self()),
@@ -54,7 +55,9 @@ message_broadcast(Config) ->
             {chat_message, _, #{content := C}} -> Self ! {received, C}
         end
     end),
-    timer:sleep(50),
+    ?wait_until(
+        lists:member(#{channel_id => ChannelId, members => 1}, asobi_chat_channel:channels())
+    ),
     asobi_chat_channel:join(ChannelId, self()),
     asobi_chat_channel:send_message(ChannelId, ~"sender", ~"broadcast_test"),
     receive

@@ -2,6 +2,7 @@
 
 -include_lib("nova_test/include/nova_test.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([finished_match_updates_participant_stats/1]).
@@ -34,6 +35,7 @@ register_player(Config) ->
 finished_match_updates_participant_stats(Config) ->
     {winner_id, Winner} = lists:keyfind(winner_id, 1, Config),
     {loser_id, Loser} = lists:keyfind(loser_id, 1, Config),
+    true = is_binary(Winner) andalso is_binary(Loser),
     ?assertMatch(#{games_played := 0, wins := 0, losses := 0}, stats(Winner)),
 
     {ok, Pid} = asobi_match_sup:start_match(#{
@@ -43,6 +45,7 @@ finished_match_updates_participant_stats(Config) ->
         tick_rate => 20,
         game_config => #{winner => Winner}
     }),
+    true = is_pid(Pid),
     #{match_id := MatchId} = asobi_match_server:get_info(Pid),
     ok = asobi_match_server:join(Pid, Winner),
     ok = asobi_match_server:join(Pid, Loser),
@@ -62,13 +65,6 @@ stats(PlayerId) ->
     {ok, Row} = asobi_repo:get(asobi_player_stats, PlayerId),
     Row.
 
-wait_for_games_played(_PlayerId, _Expected, 0) ->
-    error(timeout_waiting_for_player_stats);
 wait_for_games_played(PlayerId, Expected, N) ->
-    case stats(PlayerId) of
-        #{games_played := Expected} ->
-            ok;
-        _ ->
-            timer:sleep(50),
-            wait_for_games_played(PlayerId, Expected, N - 1)
-    end.
+    _ = ?wait_match(#{games_played := Expected}, stats(PlayerId), N * 50),
+    ok.

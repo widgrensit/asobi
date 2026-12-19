@@ -22,6 +22,7 @@ coordinates must not collide.
 """.
 
 -include_lib("nova_test/include/nova_test.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -131,17 +132,9 @@ delete_world_clears_snapshots(_Config) ->
     %% delete is an async cast. A fixed sleep is a guess about how long the
     %% cast takes, and a loaded CI runner beats any guess worth making, so
     %% poll for the result instead.
-    ?assertEqual(0, snapshot_count_when_settled(WorldId, 100)).
+    ?wait_until(snapshot_count(WorldId) =:= 0, 2000),
+    ?assertEqual(0, snapshot_count(WorldId)).
 
-snapshot_count_when_settled(WorldId, 0) ->
+snapshot_count(WorldId) ->
     {ok, Snaps} = asobi_zone_snapshotter:load_snapshots(WorldId),
-    map_size(Snaps);
-snapshot_count_when_settled(WorldId, Attempts) ->
-    {ok, Snaps} = asobi_zone_snapshotter:load_snapshots(WorldId),
-    case map_size(Snaps) of
-        0 ->
-            0;
-        _ ->
-            timer:sleep(20),
-            snapshot_count_when_settled(WorldId, Attempts - 1)
-    end.
+    map_size(Snaps).

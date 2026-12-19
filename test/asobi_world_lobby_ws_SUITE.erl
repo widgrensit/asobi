@@ -10,6 +10,7 @@ identity returned to the client.
 """.
 
 -include_lib("nova_test/include/nova_test.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
@@ -465,13 +466,14 @@ cleanup_worlds() ->
             ok;
         _ ->
             Children = supervisor:which_children(asobi_world_instance_sup),
-            [
-                supervisor:terminate_child(asobi_world_instance_sup, Pid)
-             || {_, Pid, _, _} <- Children, is_pid(Pid)
-            ],
-            timer:sleep(20),
-            ok
+            Pids = [Pid || {_, Pid, _, _} <- Children, is_pid(Pid)],
+            [supervisor:terminate_child(asobi_world_instance_sup, Pid) || Pid <- Pids],
+            ?wait_until([] =:= [Pid || Pid <- pg_members(), lists:member(Pid, Pids)])
     end.
+
+%% pg drops a dead member asynchronously, after terminate_child has returned.
+pg_members() ->
+    lists:append([pg:get_members(nova_scope, Group) || Group <- pg:which_groups(nova_scope)]).
 
 %% asobi#480: world.create and world.find_or_create were the only instance-entry
 %% frames not behind the join limiter, even though world.join and match.join

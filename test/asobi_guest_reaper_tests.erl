@@ -1,5 +1,6 @@
 -module(asobi_guest_reaper_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% asobi#327: start_link/0 returned `ignore` when guest_auth was false, and a
 %% supervisor skips - never retries - a child that returns ignore. Every writer
@@ -33,7 +34,7 @@ setup() ->
 cleanup(_) ->
     case whereis(asobi_guest_reaper) of
         undefined -> ok;
-        Pid -> gen_server:stop(Pid)
+        Pid when is_pid(Pid) -> gen_server:stop(Pid)
     end,
     meck:unload(asobi_repo),
     _ = asobi_fixture_app:uninstall(asobi_fixture_quests),
@@ -81,7 +82,7 @@ timer_sweep_self_corrects() ->
     application:set_env(asobi, guest_reap_interval_ms, 25),
     {ok, _} = asobi_guest_reaper:start_link(),
     application:set_env(asobi, guest_auth, true),
-    ?assert(wait_for_sweep(200)).
+    ?wait_until(meck:num_calls(asobi_repo, all, '_') > 0, 5000).
 
 %% asobi#369. An extension row foreign-keying into players.id is ON DELETE NO
 %% ACTION, exactly like core's own children, so without running the extension's
@@ -137,14 +138,3 @@ expect_one_reapable_guest() ->
     meck:expect(asobi_repo, delete_all, fun(_Q) -> {ok, 1} end),
     meck:expect(asobi_repo, delete, fun(asobi_player, _Player) -> {ok, #{}} end),
     meck:expect(asobi_repo, transaction, fun(Fun) -> Fun() end).
-
-wait_for_sweep(0) ->
-    meck:num_calls(asobi_repo, all, '_') > 0;
-wait_for_sweep(Attempts) ->
-    case meck:num_calls(asobi_repo, all, '_') > 0 of
-        true ->
-            true;
-        false ->
-            timer:sleep(25),
-            wait_for_sweep(Attempts - 1)
-    end.

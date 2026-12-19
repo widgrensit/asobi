@@ -1,6 +1,7 @@
 -module(asobi_social_api_SUITE).
 
 -include_lib("nova_test/include/nova_test.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, groups/0, init_per_suite/1, end_per_suite/1]).
 -export([
@@ -98,7 +99,7 @@ init_per_suite(Config) ->
     asobi_chat_channel:send_message(ChannelId, P1Id, ~"Hello from p1"),
     asobi_chat_channel:send_message(ChannelId, P2Id, ~"Hello from p2"),
     asobi_chat_channel:send_message(ChannelId, P1Id, ~"Another message"),
-    timer:sleep(50),
+    ?wait_until(length(asobi_chat_channel:get_history(ChannelId, 3)) =:= 3),
     [
         {player1_id, P1Id},
         {player1_token, P1Token},

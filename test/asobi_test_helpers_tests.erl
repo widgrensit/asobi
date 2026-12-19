@@ -1,6 +1,7 @@
 -module(asobi_test_helpers_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% Shape only. The property that actually matters for asobi#357 - a fixture id
 %% no *other run* will produce - cannot be asserted from inside one run, and a
@@ -69,12 +70,16 @@ release_drains() ->
     Pid = asobi_test_helpers:fake_session(Id, self()),
     Pid ! one,
     Pid ! two,
-    timer:sleep(50),
+    ?wait_until(forwarded(Id) =:= 2),
     ok = asobi_test_helpers:release_session(Id, Pid),
     receive
         {Id, _} = Stale -> erlang:error({undrained, Stale})
     after 0 -> ok
     end.
+
+forwarded(Id) ->
+    {messages, Messages} = process_info(self(), messages),
+    length([M || {I, _} = M <- Messages, I =:= Id]).
 
 assert_no_session_empty() ->
     Id = asobi_test_helpers:unique_id(~"ans"),
@@ -83,12 +88,12 @@ assert_no_session_empty() ->
 %% Regression pin: `who/1` must name the module that SPAWNED the leaker. When
 %% fake_session was extracted into asobi_test_helpers, `current_function` began
 %% naming the shared helper for every leaker - the one answer this cannot use.
-%% The sleep is required: the label is applied by the spawned process.
+%% The wait is required: the label is applied by the spawned process.
 assert_no_session_names_caller() ->
     Id = asobi_test_helpers:unique_id(~"leak"),
     Pid = asobi_test_helpers:fake_session(Id),
     try
-        timer:sleep(50),
+        ?wait_until(proc_lib:get_label(Pid) =/= undefined),
         Reason =
             try asobi_test_helpers:assert_no_session(Id) of
                 ok -> no_error
