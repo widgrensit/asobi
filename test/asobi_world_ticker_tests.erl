@@ -1,5 +1,6 @@
 -module(asobi_world_ticker_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 start_ticker() ->
     start_ticker(#{}).
@@ -66,7 +67,7 @@ demoted_zone_stays_cold() ->
     Pid = start_ticker(#{tick_rate => 20}),
     asobi_world_ticker:set_zones(Pid, [Z1, Z2], self()),
     asobi_world_ticker:demote_zone(Pid, Z1),
-    timer:sleep(80),
+    ?wait_until(asobi_world_ticker:get_tick(Pid) >= 4),
     State = get_state_map(Pid),
     ?assertEqual([Z1], maps:keys(maps:get(cold_zones, State))),
     ?assertEqual([Z2], maps:keys(maps:get(hot_zones, State))).
@@ -79,9 +80,7 @@ set_zones_releases_monitors() ->
     Z2 = idle_proc(),
     Pid = start_ticker(),
     asobi_world_ticker:add_zone(Pid, Z1),
-    timer:sleep(10),
     asobi_world_ticker:set_zones(Pid, [Z2], self()),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assertEqual([Z2], maps:keys(maps:get(hot_zones, State))),
     ?assertEqual([Z2], maps:keys(maps:get(zone_monitors, State))),
@@ -111,10 +110,10 @@ cold_zone_skipped() ->
     Z2 ! {ticker, Pid},
     asobi_world_ticker:set_zones(Pid, [Z1, Z2], self()),
     asobi_world_ticker:demote_zone(Pid, Z1),
-    timer:sleep(150),
+    ?wait_until(asobi_world_ticker:get_tick(Pid) >= 15),
     Hot = tick_count(Z2),
-    %% Exact rather than "fewer": with a divisor of 100 and at most ~15 world
-    %% ticks in the window, the cold zone should not have been reached once.
+    %% Exact rather than "fewer": with a divisor of 100 and 15 world ticks
+    %% waited for, the cold zone should not have been reached once.
     ?assertEqual(0, tick_count(Z1)),
     %% Deliberately loose: this box runs eunit modules in parallel, so a 10ms
     %% ticker's dispatch count over 150ms is not something to assert tightly.
@@ -131,7 +130,7 @@ cold_divisor_zero_never_ticks() ->
     asobi_world_ticker:set_zones(Pid, [], self()),
     asobi_world_ticker:add_zone(Pid, Z),
     asobi_world_ticker:demote_zone(Pid, Z),
-    timer:sleep(150),
+    ?wait_until(asobi_world_ticker:get_tick(Pid) >= 15),
     ?assertEqual(0, tick_count(Z)).
 
 %% The knob must not be a world-wide off switch: only the cold set is skipped.
@@ -141,7 +140,7 @@ cold_divisor_zero_ticks_hot() ->
     Z ! {ticker, Pid},
     asobi_world_ticker:set_zones(Pid, [], self()),
     asobi_world_ticker:add_zone(Pid, Z),
-    timer:sleep(150),
+    ?wait_until(tick_count(Z) >= 3),
     ?assert(tick_count(Z) >= 3).
 
 %% Promotion is the only transition left for a zone that never ticks, so if
@@ -153,10 +152,10 @@ cold_divisor_zero_warms_back() ->
     asobi_world_ticker:set_zones(Pid, [], self()),
     asobi_world_ticker:add_zone(Pid, Z),
     asobi_world_ticker:demote_zone(Pid, Z),
-    timer:sleep(100),
+    ?wait_until(asobi_world_ticker:get_tick(Pid) >= 10),
     ?assertEqual(0, tick_count(Z)),
     asobi_world_ticker:promote_zone(Pid, Z),
-    timer:sleep(150),
+    ?wait_until(tick_count(Z) >= 3),
     ?assert(tick_count(Z) >= 3).
 
 cold_set_prunes_dead_zones() ->
@@ -164,14 +163,14 @@ cold_set_prunes_dead_zones() ->
     Pid = start_ticker(#{tick_rate => 20}),
     asobi_world_ticker:set_zones(Pid, [Z1], self()),
     asobi_world_ticker:demote_zone(Pid, Z1),
-    timer:sleep(60),
+    ?wait_until(asobi_world_ticker:get_tick(Pid) >= 3),
     ?assertEqual([Z1], maps:keys(maps:get(cold_zones, get_state_map(Pid)))),
     %% The zone is reaped. Nothing sends remove_zone, so the ticker's own
     %% monitor has to prune it or both sets grow for the life of the world -
     %% which is what re-deriving them from the manager's list used to do for
     %% free (widgrensit/asobi#560).
     Z1 ! stop,
-    timer:sleep(80),
+    ?wait_until(maps:get(cold_zones, get_state_map(Pid)) =:= #{}),
     ?assertEqual(#{}, maps:get(cold_zones, get_state_map(Pid))),
     ?assertEqual(#{}, maps:get(hot_zones, get_state_map(Pid))).
 
@@ -227,7 +226,6 @@ set_zones_all_hot() ->
         end
     end),
     asobi_world_ticker:set_zones(Pid, [Z1, Z2], self()),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assertEqual(lists:sort([Z1, Z2]), lists:sort(maps:keys(maps:get(hot_zones, State)))),
     ?assertEqual(#{}, maps:get(cold_zones, State)).
@@ -240,7 +238,6 @@ promote_zone_adds_to_hot() ->
         end
     end),
     asobi_world_ticker:promote_zone(Pid, Z1),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assert(is_map_key(Z1, maps:get(hot_zones, State))),
     ?assertNot(is_map_key(Z1, maps:get(cold_zones, State))).
@@ -253,9 +250,7 @@ demote_zone_moves_to_cold() ->
         end
     end),
     asobi_world_ticker:promote_zone(Pid, Z1),
-    timer:sleep(10),
     asobi_world_ticker:demote_zone(Pid, Z1),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assertNot(is_map_key(Z1, maps:get(hot_zones, State))),
     ?assert(is_map_key(Z1, maps:get(cold_zones, State))).
@@ -268,9 +263,7 @@ remove_zone_removes() ->
         end
     end),
     asobi_world_ticker:promote_zone(Pid, Z1),
-    timer:sleep(10),
     asobi_world_ticker:remove_zone(Pid, Z1),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assertNot(is_map_key(Z1, maps:get(hot_zones, State))),
     ?assertNot(is_map_key(Z1, maps:get(cold_zones, State))).
@@ -283,9 +276,7 @@ promote_idempotent() ->
         end
     end),
     asobi_world_ticker:promote_zone(Pid, Z1),
-    timer:sleep(10),
     asobi_world_ticker:promote_zone(Pid, Z1),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assertEqual([Z1], maps:keys(maps:get(hot_zones, State))).
 
@@ -297,9 +288,7 @@ demote_idempotent() ->
         end
     end),
     asobi_world_ticker:demote_zone(Pid, Z1),
-    timer:sleep(10),
     asobi_world_ticker:demote_zone(Pid, Z1),
-    timer:sleep(10),
     State = get_state_map(Pid),
     ?assertEqual([Z1], maps:keys(maps:get(cold_zones, State))).
 

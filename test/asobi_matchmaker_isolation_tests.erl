@@ -1,5 +1,6 @@
 -module(asobi_matchmaker_isolation_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 setup() ->
     {ok, _} = application:ensure_all_started(telemetry),
@@ -21,7 +22,7 @@ join_isolation_test_() ->
 match_gone_before_fanout() ->
     meck:reset(asobi_presence),
     Dead = spawn(fun() -> ok end),
-    wait_gone(Dead, 50),
+    ?wait_until(not is_process_alive(Dead), 250),
     ?assertEqual(
         ok, asobi_matchmaker:join_matched_players(Dead, ~"m1", [~"p1", ~"p2"])
     ),
@@ -90,17 +91,6 @@ fake_loop(Fun) ->
                 die ->
                     exit(shutdown)
             end
-    end.
-
-wait_gone(_Pid, 0) ->
-    ok;
-wait_gone(Pid, N) ->
-    case is_process_alive(Pid) of
-        false ->
-            ok;
-        true ->
-            timer:sleep(5),
-            wait_gone(Pid, N - 1)
     end.
 
 %% A player who disconnects between taking a ticket and the group forming used

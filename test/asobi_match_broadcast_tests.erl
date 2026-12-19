@@ -1,5 +1,6 @@
 -module(asobi_match_broadcast_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% Verifies the broadcast_state/1 dispatch in asobi_match_server: when the
 %% game module exports get_state/1, the match server encodes once and sends
@@ -55,7 +56,7 @@ per_player_path() ->
     Pid = start_match(asobi_test_game),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(200),
+    ?wait_until([X || X = {_, {match_state, _}} <- ets:tab2list(?SENT_TAB)] =/= []),
     Sent = ets:tab2list(?SENT_TAB),
     PerPlayer = [X || X = {_, {match_state, _}} <- Sent],
     Raw = [X || X = {_, {match_state_raw, _}} <- Sent],
@@ -68,7 +69,9 @@ shared_path() ->
     Pid = start_match(asobi_test_game_shared),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(200),
+    ?wait_until(
+        length([B || {_, {match_state_shared, _, B}} <- ets:tab2list(?SENT_TAB), is_binary(B)]) >= 2
+    ),
     Sent = ets:tab2list(?SENT_TAB),
     PerPlayer = [X || X = {_, {match_state, _}} <- Sent],
     Shared = [{P, S, B} || {P, {match_state_shared, S, B}} <- Sent, is_binary(B)],
@@ -84,7 +87,8 @@ shared_path() ->
             Decoded = json:decode(B1),
             ?assertMatch(#{~"type" := ~"match.state", ~"payload" := _}, Decoded),
             ?assertMatch(#{~"world" := _, ~"tick" := _}, S1),
-            ?assertEqual(maps:get(~"tick", S1), maps:get(~"tick", maps:get(~"payload", Decoded)));
+            #{~"payload" := #{~"tick" := Tick}} = Decoded,
+            ?assertEqual(maps:get(~"tick", S1), Tick);
         _ ->
             ?assert(false)
     end,
@@ -102,7 +106,7 @@ oversized_broadcast_rejected() ->
     ets:delete_all_objects(?SENT_TAB),
     HugePayload = #{data => binary:copy(~"a", 70000)},
     asobi_match_server:broadcast_event(Pid, ~"huge", HugePayload),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     Sent = ets:tab2list(?SENT_TAB),
     MatchEvents = [X || X = {_, {match_event, ~"huge", _}} <- Sent],
     ?assertEqual([], MatchEvents),
@@ -114,7 +118,7 @@ normal_broadcast_delivered() ->
     ok = asobi_match_server:join(Pid, ~"p1"),
     ets:delete_all_objects(?SENT_TAB),
     asobi_match_server:broadcast_event(Pid, ~"small", #{msg => ~"hi"}),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     Sent = ets:tab2list(?SENT_TAB),
     MatchEvents = [X || X = {_, {match_event, ~"small", _}} <- Sent],
     ?assert(length(MatchEvents) >= 1),

@@ -2,6 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -undef(LET).
 -include_lib("proper/include/proper.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% PropEr: random sequences of join / disconnect / reconnect against a
 %% world configured with `player_ttl_ms`. Invariants:
@@ -80,7 +81,7 @@ setup() ->
 
 cleanup(#{instance_pid := InstancePid}) ->
     catch exit(InstancePid, shutdown),
-    timer:sleep(10),
+    ?wait_until(not is_process_alive(InstancePid)),
     catch meck:unload(asobi_presence),
     catch meck:unload(asobi_repo),
     ok.
@@ -112,7 +113,7 @@ run_iteration(Ctx, Cmds) ->
     cleanup_world(Ctx),
     Final = lists:foldl(fun(C, S) -> step(C, Ctx, S) end, init_state(), Cmds),
     try
-        timer:sleep(20),
+        _ = sys:get_state(maps:get(world_pid, Ctx)),
         check(Ctx, Final)
     after
         %% The player ids are drawn from a fixed set of five, so a session left
@@ -158,11 +159,11 @@ step({join, P}, #{world_pid := Pid}, #{joined := J, sessions := Ss} = S) ->
                     S
             end
     end;
-step({disconnect, P}, _Ctx, #{joined := J, sessions := Ss} = S) ->
+step({disconnect, P}, #{world_pid := Pid}, #{joined := J, sessions := Ss} = S) ->
     case {sets:is_element(P, J), maps:get(P, Ss, undefined)} of
         {true, SessionPid} when is_pid(SessionPid) ->
             exit(SessionPid, kill),
-            timer:sleep(15),
+            ok = session_gone(Pid, P, SessionPid),
             S#{sessions => maps:remove(P, Ss)};
         _ ->
             S
@@ -186,10 +187,13 @@ step({leave, P}, #{world_pid := Pid}, #{joined := J, sessions := Ss} = S) ->
         true ->
             asobi_world_server:leave(Pid, P),
             case maps:get(P, Ss, undefined) of
-                SessionPid when is_pid(SessionPid) -> catch exit(SessionPid, kill);
-                _ -> ok
+                SessionPid when is_pid(SessionPid) ->
+                    exit(SessionPid, kill),
+                    ok = session_gone(Pid, P, SessionPid);
+                _ ->
+                    _ = sys:get_state(Pid),
+                    ok
             end,
-            timer:sleep(10),
             S#{joined => sets:del_element(P, J), sessions => maps:remove(P, Ss)};
         false ->
             S
@@ -216,15 +220,31 @@ check(#{world_pid := Pid}, #{joined := J}) ->
 cleanup_world(#{world_pid := Pid}) ->
     Info = asobi_world_server:get_info(Pid),
     [asobi_world_server:leave(Pid, P) || P <- maps:get(players, Info, [])],
-    timer:sleep(20),
+    _ = sys:get_state(Pid),
     ok.
+
+%% A killed session is gone once pg has dropped it and the world has handled
+%% its DOWN: the monitor leaves the world's list when the DOWN is queued, and
+%% the sys call behind it returns once the DOWN has been handled.
+session_gone(WorldPid, PlayerId, SessionPid) ->
+    ?wait_until(not lists:member(SessionPid, pg:get_members(nova_scope, {player, PlayerId}))),
+    ?wait_until(not lists:member({process, SessionPid}, monitors(WorldPid))),
+    _ = sys:get_state(WorldPid),
+    ok.
+
+monitors(Pid) ->
+    {monitors, Monitors} = process_info(Pid, monitors),
+    Monitors.
 
 start_world() ->
     {ok, InstancePid} = asobi_world_instance:start_link(?BASE_CONFIG),
     unlink(InstancePid),
-    timer:sleep(40),
     ServerPid = asobi_world_instance:get_child(InstancePid, asobi_world_server),
+    ?wait_until(status(ServerPid) =:= running),
     #{instance_pid => InstancePid, world_pid => ServerPid}.
+
+status(Pid) ->
+    maps:get(status, asobi_world_server:get_info(Pid)).
 
 -spec narrow_list(term()) -> [term()].
 narrow_list(L) when is_list(L) -> L.

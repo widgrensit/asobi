@@ -1,5 +1,6 @@
 -module(asobi_match_lobby_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -define(GAME, asobi_test_game).
 -define(BASE_CONFIG, #{game_module => ?GAME, min_players => 2, max_players => 4, tick_rate => 50}).
@@ -67,18 +68,7 @@ start_match(Overrides) ->
 stop_match(Pid) ->
     unlink(Pid),
     exit(Pid, kill),
-    wait_gone(Pid, 50).
-
-wait_gone(_Pid, 0) ->
-    ok;
-wait_gone(Pid, N) ->
-    case is_process_alive(Pid) of
-        false ->
-            ok;
-        true ->
-            timer:sleep(10),
-            wait_gone(Pid, N - 1)
-    end.
+    ?wait_until(not is_process_alive(Pid), 500).
 
 match_lobby_test_() ->
     {setup, fun setup/0, fun cleanup/1, [
@@ -124,7 +114,7 @@ filters_by_joinable() ->
     Open = start_match(#{mode => ~"jf_open", listed => true}),
     Closed = start_match(#{mode => ~"jf_closed", listed => true}),
     ok = asobi_match_server:set_joinable(Closed, false),
-    timer:sleep(50),
+    _ = sys:get_state(Closed),
     Modes = [maps:get(mode, M) || M <- asobi_match_lobby:list_matches(#{joinable => true})],
     ?assert(lists:member(~"jf_open", Modes)),
     ?assertNot(lists:member(~"jf_closed", Modes)),
@@ -135,7 +125,7 @@ filters_by_not_joinable() ->
     Open = start_match(#{mode => ~"jn_open", listed => true}),
     Closed = start_match(#{mode => ~"jn_closed", listed => true}),
     ok = asobi_match_server:set_joinable(Closed, false),
-    timer:sleep(50),
+    _ = sys:get_state(Closed),
     Modes = [maps:get(mode, M) || M <- asobi_match_lobby:list_matches(#{joinable => false})],
     ?assert(lists:member(~"jn_closed", Modes)),
     ?assertNot(lists:member(~"jn_open", Modes)),
@@ -148,7 +138,7 @@ capacity_and_joinable_are_separate() ->
     Pid = start_match(#{mode => ~"cj_mode", listed => true, max_players => 4}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:set_joinable(Pid, false),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     ?assertEqual(
         1,
         length(asobi_match_lobby:list_matches(#{mode => ~"cj_mode", has_capacity => true}))

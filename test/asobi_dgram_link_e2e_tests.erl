@@ -1,5 +1,6 @@
 -module(asobi_dgram_link_e2e_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% The whole seam, over real sockets: the engine dials the gateway, authenticates,
 %% registers a binding, and a client then uses that binding on the datagram port.
@@ -37,8 +38,8 @@ setup() ->
     application:set_env(asobi, dgram_gateway, #{host => {127, 0, 0, 1}, port => LinkPort}),
     {ok, Sup} = asobi_dgram_gw_sup:start_link(),
     {ok, Client} = asobi_dgram_link_client:start_link(),
-    wait_until(fun asobi_dgram_link_client:connected/0),
-    wait_until(fun asobi_dgram_link_server:connected/0),
+    ?wait_until(asobi_dgram_link_client:connected(), 2000),
+    ?wait_until(asobi_dgram_link_server:connected(), 2000),
     {ok, Sock} = socket:open(inet, dgram, udp),
     ok = socket:bind(Sock, #{family => inet, addr => loopback, port => 0}),
     #{sup => Sup, client => Client, sock => Sock, port => Port, link_port => LinkPort}.
@@ -58,7 +59,7 @@ cleanup(#{sup := Sup, client := Client, sock := Sock}) ->
 registers(#{sock := Sock, port := Port}) ->
     ?assertEqual(error, asobi_dgram_table:kup_of(?CONN)),
     ?assertEqual(ok, asobi_dgram_link_client:register(binding())),
-    wait_until(fun() -> asobi_dgram_table:kup_of(?CONN) =/= error end),
+    ?wait_until(asobi_dgram_table:kup_of(?CONN) =/= error, 2000),
 
     ok = send(Sock, Port, uplink(hello, 1, <<>>)),
     {ok, Reply} = recv(Sock),
@@ -68,12 +69,12 @@ registers(#{sock := Sock, port := Port}) ->
 %% takes its datagram credential with it, and a token structurally cannot.
 revokes(#{sock := Sock, port := Port}) ->
     ok = asobi_dgram_link_client:register(binding()),
-    wait_until(fun() -> asobi_dgram_table:kup_of(?CONN) =/= error end),
+    ?wait_until(asobi_dgram_table:kup_of(?CONN) =/= error, 2000),
     ok = send(Sock, Port, uplink(hello, 1, <<>>)),
     ?assertMatch({ok, _}, recv(Sock)),
 
     ok = asobi_dgram_link_client:unregister(?CONN),
-    wait_until(fun() -> asobi_dgram_table:kup_of(?CONN) =:= error end),
+    ?wait_until(asobi_dgram_table:kup_of(?CONN) =:= error, 2000),
 
     %% And now the same client gets silence rather than a challenge.
     ok = send(Sock, Port, uplink(hello, 2, <<>>)),
@@ -106,7 +107,7 @@ displaces_stale() ->
     %% left dangling.
     ?assert(asobi_dgram_link_server:connected()),
     ok = gen_tcp:send(S, asobi_dgram_link:encode({register, binding()})),
-    wait_until(fun() -> asobi_dgram_table:kup_of(?CONN) =/= error end),
+    ?wait_until(asobi_dgram_table:kup_of(?CONN) =/= error, 2000),
     gen_tcp:close(S).
 
 %% Engine and gateway images can carry different asobi_dgram_gw versions. The
@@ -176,19 +177,6 @@ recv(Sock) ->
     case socket:recvfrom(Sock, 0, [], 500) of
         {ok, {_From, Data}} -> {ok, Data};
         {error, timeout} -> timeout
-    end.
-
-wait_until(Pred) -> wait_until(Pred, 100).
-
-wait_until(Pred, 0) ->
-    ?assert(Pred());
-wait_until(Pred, N) ->
-    case Pred() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(20),
-            wait_until(Pred, N - 1)
     end.
 
 stop(Pid) ->
