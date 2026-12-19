@@ -127,7 +127,7 @@ second_match_bot_gets_an_ai() ->
     A = asobi_bot_spawner:bot_id(~"Spark"),
     B = asobi_bot_spawner:bot_id(~"Spark"),
     ?assertNotEqual(A, B),
-    meck:expect(asobi_presence, bot_pids, fun
+    asobi_mock:expect(asobi_presence, bot_pids, fun
         (I) when I =:= A -> [self()];
         (_) -> []
     end),
@@ -153,24 +153,24 @@ add_setup() ->
         _ -> ok
     end,
     application:set_env(asobi, game_modes, #{}),
-    meck:new(asobi_match_server, [non_strict, no_link]),
-    meck:new(asobi_bot_sup, [non_strict, no_link]),
-    meck:expect(asobi_bot_sup, start_bot, fun(_MatchPid, _BotId, _Script) -> {ok, self()} end),
-    meck:new(asobi_presence, [non_strict, no_link]),
-    meck:expect(asobi_presence, bot_pids, fun(_BotId) -> [] end),
+    asobi_mock:new(asobi_match_server, [non_strict, no_link]),
+    asobi_mock:new(asobi_bot_sup, [non_strict, no_link]),
+    asobi_mock:expect(asobi_bot_sup, start_bot, fun(_MatchPid, _BotId, _Script) -> {ok, self()} end),
+    asobi_mock:new(asobi_presence, [non_strict, no_link]),
+    asobi_mock:expect(asobi_presence, bot_pids, fun(_BotId) -> [] end),
     ok.
 
 add_cleanup(_) ->
-    meck:unload(asobi_presence),
-    meck:unload(asobi_bot_sup),
-    meck:unload(asobi_match_server),
+    asobi_mock:unload(asobi_presence),
+    asobi_mock:unload(asobi_bot_sup),
+    asobi_mock:unload(asobi_match_server),
     application:unset_env(asobi, game_modes).
 
 expect_match(Players, Mode, Max) ->
-    meck:expect(asobi_match_server, get_info, fun(_Pid) ->
+    asobi_mock:expect(asobi_match_server, get_info, fun(_Pid) ->
         #{players => Players, mode => Mode, max_players => Max}
     end),
-    meck:expect(asobi_match_server, leave, fun(_Pid, _PlayerId) -> ok end).
+    asobi_mock:expect(asobi_match_server, leave, fun(_Pid, _PlayerId) -> ok end).
 
 add_bot_prefixes_and_starts() ->
     expect_match([~"p1"], ~"arena", 4),
@@ -184,7 +184,7 @@ add_bot_uses_mode_script() ->
     expect_match([~"p1"], ~"arena", 4),
     asobi_bot_spawner:do_add_bot(self(), ~"Spark"),
     ?assert(
-        meck:called(asobi_bot_sup, start_bot, [self(), '_', ~"priv/lua/bot.lua"])
+        asobi_mock:called(asobi_bot_sup, start_bot, [self(), '_', ~"priv/lua/bot.lua"])
     ).
 
 %% The roster holds an id with a discriminator, and the script asks again by
@@ -193,35 +193,35 @@ add_bot_uses_mode_script() ->
 add_bot_skips_duplicate() ->
     expect_match([~"p1", asobi_bot_spawner:bot_id(~"Spark")], ~"arena", 4),
     asobi_bot_spawner:do_add_bot(self(), ~"Spark"),
-    ?assertEqual(0, meck:num_calls(asobi_bot_sup, start_bot, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_bot_sup, start_bot, '_')).
 
 %% An id minted before the discriminator existed (a match recovered from a
 %% backup written by an older node) still resolves to its name.
 add_bot_skips_duplicate_legacy_id() ->
     expect_match([~"p1", ~"bot_Spark"], ~"arena", 4),
     asobi_bot_spawner:do_add_bot(self(), ~"Spark"),
-    ?assertEqual(0, meck:num_calls(asobi_bot_sup, start_bot, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_bot_sup, start_bot, '_')).
 
 add_bot_skips_full_match() ->
     expect_match([~"p1", ~"p2"], ~"arena", 2),
     asobi_bot_spawner:do_add_bot(self(), ~"Spark"),
-    ?assertEqual(0, meck:num_calls(asobi_bot_sup, start_bot, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_bot_sup, start_bot, '_')).
 
 add_bot_stops_at_ceiling() ->
     Bots = [<<"bot_", (integer_to_binary(N))/binary>> || N <- lists:seq(1, ?MAX_BOT_FILL)],
     expect_match(Bots, ~"arena", 1000),
     asobi_bot_spawner:do_add_bot(self(), ~"OneTooMany"),
-    ?assertEqual(0, meck:num_calls(asobi_bot_sup, start_bot, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_bot_sup, start_bot, '_')).
 
 add_bot_tolerates_dead_match() ->
-    meck:expect(asobi_match_server, get_info, fun(_Pid) -> exit({noproc, get_info}) end),
+    asobi_mock:expect(asobi_match_server, get_info, fun(_Pid) -> exit({noproc, get_info}) end),
     ?assertEqual(ok, asobi_bot_spawner:do_add_bot(self(), ~"Spark")),
-    ?assertEqual(0, meck:num_calls(asobi_bot_sup, start_bot, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_bot_sup, start_bot, '_')).
 
 remove_bot_stops_process() ->
     Bot = spawn_bot(),
     Id = asobi_bot_spawner:bot_id(~"Spark"),
-    meck:expect(asobi_presence, bot_pids, fun(I) when I =:= Id -> [Bot] end),
+    asobi_mock:expect(asobi_presence, bot_pids, fun(I) when I =:= Id -> [Bot] end),
     expect_match([Id], ~"arena", 4),
     asobi_bot_spawner:do_remove_bot(self(), ~"Spark"),
     ?assertNot(is_process_alive(Bot)).
@@ -229,7 +229,7 @@ remove_bot_stops_process() ->
 remove_bot_accepts_prefixed() ->
     Bot = spawn_bot(),
     Id = asobi_bot_spawner:bot_id(~"Spark"),
-    meck:expect(asobi_presence, bot_pids, fun(I) when I =:= Id -> [Bot] end),
+    asobi_mock:expect(asobi_presence, bot_pids, fun(I) when I =:= Id -> [Bot] end),
     expect_match([Id], ~"arena", 4),
     asobi_bot_spawner:do_remove_bot(self(), Id),
     ?assertNot(is_process_alive(Bot)).
@@ -238,7 +238,7 @@ remove_bot_without_process_leaves() ->
     Id = asobi_bot_spawner:bot_id(~"Ghost"),
     expect_match([Id], ~"arena", 4),
     asobi_bot_spawner:do_remove_bot(self(), ~"Ghost"),
-    ?assert(meck:called(asobi_match_server, leave, [self(), Id])).
+    ?assert(asobi_mock:called(asobi_match_server, leave, [self(), Id])).
 
 %% #442: the roster is the authority, not the bot id namespace. Another
 %% match's Spark shares the name and nothing else, and must survive a
@@ -248,7 +248,7 @@ remove_bot_spares_another_match() ->
     Theirs = asobi_bot_spawner:bot_id(~"Spark"),
     OurBot = spawn_bot(),
     TheirBot = spawn_bot(),
-    meck:expect(asobi_presence, bot_pids, fun
+    asobi_mock:expect(asobi_presence, bot_pids, fun
         (I) when I =:= Ours -> [OurBot];
         (I) when I =:= Theirs -> [TheirBot];
         (_) -> []
@@ -263,19 +263,19 @@ remove_bot_spares_another_match() ->
 remove_bot_ignores_id_not_on_this_roster() ->
     Theirs = asobi_bot_spawner:bot_id(~"Spark"),
     TheirBot = spawn_bot(),
-    meck:expect(asobi_presence, bot_pids, fun
+    asobi_mock:expect(asobi_presence, bot_pids, fun
         (I) when I =:= Theirs -> [TheirBot];
         (_) -> []
     end),
     expect_match([~"p1"], ~"arena", 4),
     asobi_bot_spawner:do_remove_bot(self(), Theirs),
     ?assert(is_process_alive(TheirBot)),
-    ?assertEqual(0, meck:num_calls(asobi_match_server, leave, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_match_server, leave, '_')).
 
 %% The id the spawner handed asobi_bot_sup, whatever discriminator it drew.
 started_bot_id() ->
     [{_Pid, {_M, _F, [_MatchPid, BotId, _Script]}, _Ret} | _] =
-        meck:history(asobi_bot_sup),
+        asobi_mock:history(asobi_bot_sup),
     BotId.
 
 %% A stand-in for asobi_bot: gen_server:stop/3 is how removal works, so the
@@ -286,12 +286,12 @@ spawn_bot() ->
 
 setup() ->
     application:set_env(asobi, game_modes, #{}),
-    meck:new(asobi_matchmaker, [non_strict, no_link]),
-    meck:expect(asobi_matchmaker, add, fun(_BotId, _Opts) -> ok end),
+    asobi_mock:new(asobi_matchmaker, [non_strict, no_link]),
+    asobi_mock:expect(asobi_matchmaker, add, fun(_BotId, _Opts) -> ok end),
     ok.
 
 cleanup(_) ->
-    meck:unload(asobi_matchmaker),
+    asobi_mock:unload(asobi_matchmaker),
     application:unset_env(asobi, game_modes).
 
 fill_capped_at_max_players() ->
@@ -305,7 +305,7 @@ fill_capped_at_max_players() ->
         }
     }),
     asobi_bot_spawner:fill_mode(~"arena", 1),
-    ?assertEqual(1, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_matchmaker, add, '_')).
 
 fill_reaches_min_players_under_cap() ->
     %% max_players is generous (10); min_players = 4 is fully reachable.
@@ -317,7 +317,7 @@ fill_reaches_min_players_under_cap() ->
         }
     }),
     asobi_bot_spawner:fill_mode(~"arena", 1),
-    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(3, asobi_mock:num_calls(asobi_matchmaker, add, '_')).
 
 %% Names come from the list in order, and past its end fall back to the
 %% position in the fill. Every one of them is minted through bot_id/1, so a
@@ -356,7 +356,7 @@ fill_names_tolerate_a_non_binary_entry() ->
 
 %% Every id the fill handed the matchmaker, in order.
 offered_bot_ids() ->
-    [BotId || {_, {_, add, [BotId, _]}, _} <- meck:history(asobi_matchmaker)].
+    [BotId || {_, {_, add, [BotId, _]}, _} <- asobi_mock:history(asobi_matchmaker)].
 
 no_bots_when_already_at_cap() ->
     application:set_env(asobi, game_modes, #{
@@ -367,7 +367,7 @@ no_bots_when_already_at_cap() ->
         }
     }),
     asobi_bot_spawner:fill_mode(~"arena", 2),
-    ?assertEqual(0, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(0, asobi_mock:num_calls(asobi_matchmaker, add, '_')).
 
 fill_clamped_at_ceiling() ->
     %% A sys.config-declared mode bypasses asobi_lua_config's own clamp
@@ -383,7 +383,7 @@ fill_clamped_at_ceiling() ->
         }
     }),
     asobi_bot_spawner:fill_mode(~"arena", 1),
-    ?assertEqual(?MAX_BOT_FILL - 1, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(?MAX_BOT_FILL - 1, asobi_mock:num_calls(asobi_matchmaker, add, '_')).
 
 fill_stops_on_queue_full() ->
     %% 1 human queued against min_players=max_players=10 needs 9 bots, but
@@ -399,7 +399,7 @@ fill_stops_on_queue_full() ->
         }
     }),
     Counter = counters:new(1, []),
-    meck:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
+    asobi_mock:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
         counters:add(Counter, 1, 1),
         case counters:get(Counter, 1) of
             N when N >= 3 -> {error, queue_full};
@@ -407,7 +407,7 @@ fill_stops_on_queue_full() ->
         end
     end),
     ?assertEqual(ok, asobi_bot_spawner:fill_mode(~"arena", 1)),
-    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(3, asobi_mock:num_calls(asobi_matchmaker, add, '_')).
 
 fill_skips_held_bots() ->
     %% 1 human against min_players=3 needs 2 bots and may probe 3 ids. The
@@ -421,7 +421,7 @@ fill_skips_held_bots() ->
         }
     }),
     Counter = counters:new(1, []),
-    meck:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
+    asobi_mock:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
         counters:add(Counter, 1, 1),
         case counters:get(Counter, 1) of
             1 -> {error, already_in_match};
@@ -429,12 +429,12 @@ fill_skips_held_bots() ->
         end
     end),
     ?assertEqual(ok, asobi_bot_spawner:fill_mode(~"arena", 1)),
-    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')),
+    ?assertEqual(3, asobi_mock:num_calls(asobi_matchmaker, add, '_')),
     %% A queued bot has no process yet, so its ticket has to say so or the
     %% matchmaker drops it as a player who went away.
     ?assertEqual(
         3,
-        meck:num_calls(asobi_matchmaker, add, ['_', #{mode => ~"arena", presence => deferred}])
+        asobi_mock:num_calls(asobi_matchmaker, add, ['_', #{mode => ~"arena", presence => deferred}])
     ).
 
 fill_stops_on_queue_full_immediately() ->
@@ -445,9 +445,9 @@ fill_stops_on_queue_full_immediately() ->
             bots => #{enabled => true, min_players => 4}
         }
     }),
-    meck:expect(asobi_matchmaker, add, fun(_BotId, _Opts) -> {error, queue_full} end),
+    asobi_mock:expect(asobi_matchmaker, add, fun(_BotId, _Opts) -> {error, queue_full} end),
     ?assertEqual(ok, asobi_bot_spawner:fill_mode(~"arena", 1)),
-    ?assertEqual(1, meck:num_calls(asobi_matchmaker, add, '_')).
+    ?assertEqual(1, asobi_mock:num_calls(asobi_matchmaker, add, '_')).
 
 %% The incident: the name index restarts at 1 each cycle, so low-numbered bots
 %% are re-offered while still queued from the last one. `add' is idempotent per
@@ -471,12 +471,12 @@ fill_skips_already_queued_bots() ->
             bots => #{enabled => true, min_players => 4}
         }
     }),
-    meck:expect(asobi_matchmaker, add, fun(BotId, _Opts) ->
+    asobi_mock:expect(asobi_matchmaker, add, fun(BotId, _Opts) ->
         Taken = lists:member(asobi_bot_spawner:name_part(BotId), [~"Spark", ~"Blitz"]),
         {ok, ~"ticket", #{already_queued => Taken}}
     end),
     asobi_bot_spawner:fill_mode(~"arena", 3),
-    ?assertEqual(3, meck:num_calls(asobi_matchmaker, add, '_')),
+    ?assertEqual(3, asobi_mock:num_calls(asobi_matchmaker, add, '_')),
     ?assertEqual(1, length(added_bots())).
 
 %% If every id it can reach is already queued the walk must terminate, not spin
@@ -489,18 +489,18 @@ fill_gives_up_when_all_ids_taken() ->
             bots => #{enabled => true, min_players => 4}
         }
     }),
-    meck:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
+    asobi_mock:expect(asobi_matchmaker, add, fun(_BotId, _Opts) ->
         {ok, ~"ticket", #{already_queued => true}}
     end),
     %% Needed 3 + Count 1 probes, then it stops rather than walking forever.
     ?assertEqual(ok, asobi_bot_spawner:fill_mode(~"arena", 1)),
-    ?assertEqual(4, meck:num_calls(asobi_matchmaker, add, '_')),
+    ?assertEqual(4, asobi_mock:num_calls(asobi_matchmaker, add, '_')),
     ?assertEqual(0, length(added_bots())).
 
 added_bots() ->
     [
         BotId
-     || {_, {_, add, [BotId, _]}, {ok, _, #{already_queued := false}}} <- meck:history(
+     || {_, {_, add, [BotId, _]}, {ok, _, #{already_queued := false}}} <- asobi_mock:history(
             asobi_matchmaker
         )
     ].
@@ -515,12 +515,12 @@ world_mode_is_not_filled_test() ->
     Modes = #{
         ~"w" => #{type => world, bots => #{enabled => true, min_players => 4}}
     },
-    meck:new(asobi_game_config, [passthrough, no_link]),
-    meck:new(asobi_matchmaker, [passthrough, no_link]),
+    asobi_mock:new(asobi_game_config, [passthrough, no_link]),
+    asobi_mock:new(asobi_matchmaker, [passthrough, no_link]),
     Self = self(),
     try
-        meck:expect(asobi_game_config, modes, fun() -> Modes end),
-        meck:expect(asobi_matchmaker, add, fun(BotId, _Params) ->
+        asobi_mock:expect(asobi_game_config, modes, fun() -> Modes end),
+        asobi_mock:expect(asobi_matchmaker, add, fun(BotId, _Params) ->
             Self ! {queued, BotId},
             {ok, BotId, #{}}
         end),
@@ -530,8 +530,8 @@ world_mode_is_not_filled_test() ->
         after 100 -> ok
         end
     after
-        meck:unload(asobi_matchmaker),
-        meck:unload(asobi_game_config)
+        asobi_mock:unload(asobi_matchmaker),
+        asobi_mock:unload(asobi_game_config)
     end.
 
 %% The same config on a match mode still fills, so the gate is on the mode
@@ -540,12 +540,12 @@ match_mode_is_still_filled_test() ->
     Modes = #{
         ~"m" => #{type => match, max_players => 4, bots => #{enabled => true, min_players => 2}}
     },
-    meck:new(asobi_game_config, [passthrough, no_link]),
-    meck:new(asobi_matchmaker, [passthrough, no_link]),
+    asobi_mock:new(asobi_game_config, [passthrough, no_link]),
+    asobi_mock:new(asobi_matchmaker, [passthrough, no_link]),
     Self = self(),
     try
-        meck:expect(asobi_game_config, modes, fun() -> Modes end),
-        meck:expect(asobi_matchmaker, add, fun(BotId, _Params) ->
+        asobi_mock:expect(asobi_game_config, modes, fun() -> Modes end),
+        asobi_mock:expect(asobi_matchmaker, add, fun(BotId, _Params) ->
             Self ! {queued, BotId},
             {ok, BotId, #{}}
         end),
@@ -555,6 +555,6 @@ match_mode_is_still_filled_test() ->
         after 500 -> ?assert(false)
         end
     after
-        meck:unload(asobi_matchmaker),
-        meck:unload(asobi_game_config)
+        asobi_mock:unload(asobi_matchmaker),
+        asobi_mock:unload(asobi_game_config)
     end.
