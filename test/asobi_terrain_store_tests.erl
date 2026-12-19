@@ -1,5 +1,6 @@
 -module(asobi_terrain_store_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% --- Mock terrain provider ---
 
@@ -35,7 +36,7 @@ start_store(ProviderArgs) ->
 
 stop_store(Pid) ->
     catch exit(Pid, shutdown),
-    timer:sleep(10).
+    ?wait_until(not is_process_alive(Pid)).
 
 %% --- Tests ---
 
@@ -68,7 +69,6 @@ evict_test() ->
     {ok, _} = asobi_terrain_store:get_chunk(Pid, {0, 0}),
     #{cached_chunks := 1} = asobi_terrain_store:stats(Pid),
     ok = asobi_terrain_store:evict_chunk(Pid, {0, 0}),
-    timer:sleep(10),
     #{cached_chunks := 0} = asobi_terrain_store:stats(Pid),
     stop_store(Pid).
 
@@ -77,7 +77,6 @@ preload_test() ->
     C2 = asobi_terrain:compress_chunk(asobi_terrain:encode_chunk([{0, 0, 2, 0, 0}])),
     Pid = start_store(#{chunks => #{{0, 0} => C1, {1, 0} => C2}}),
     ok = asobi_terrain_store:preload_chunks(Pid, [{0, 0}, {1, 0}]),
-    timer:sleep(50),
     #{cached_chunks := 2} = asobi_terrain_store:stats(Pid),
     stop_store(Pid).
 

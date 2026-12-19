@@ -64,7 +64,6 @@ no_grid_without_config_test() ->
 add_entity_reflected_in_grid_test() ->
     Pid = start_zone(config_with_grid()),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 10.0, y => 10.0}),
-    timer:sleep(50),
     Result = asobi_zone:query_radius(Pid, {10.0, 10.0}, 5.0),
     ?assertEqual([{~"e1", {10.0, 10.0}}], Result),
     stop_zone(Pid).
@@ -72,9 +71,7 @@ add_entity_reflected_in_grid_test() ->
 remove_entity_reflected_in_grid_test() ->
     Pid = start_zone(config_with_grid()),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 10.0, y => 10.0}),
-    timer:sleep(50),
     asobi_zone:remove_entity(Pid, ~"e1"),
-    timer:sleep(50),
     Result = asobi_zone:query_radius(Pid, {10.0, 10.0}, 5.0),
     ?assertEqual([], Result),
     stop_zone(Pid).
@@ -83,7 +80,6 @@ query_radius_returns_nearby_only_test() ->
     Pid = start_zone(config_with_grid()),
     asobi_zone:add_entity(Pid, ~"near", #{x => 5.0, y => 5.0}),
     asobi_zone:add_entity(Pid, ~"far", #{x => 500.0, y => 500.0}),
-    timer:sleep(50),
     Result = asobi_zone:query_radius(Pid, {5.0, 5.0}, 10.0),
     Ids = [Id || {Id, _} <- Result],
     ?assertEqual([~"near"], Ids),
@@ -92,7 +88,6 @@ query_radius_returns_nearby_only_test() ->
 fallback_without_grid_test() ->
     Pid = start_zone(base_config()),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 10.0, y => 10.0}),
-    timer:sleep(50),
     Result = asobi_zone:query_radius(Pid, {10.0, 10.0}, 5.0),
     ?assertEqual([{~"e1", {10.0, 10.0}}], Result),
     stop_zone(Pid).
@@ -100,7 +95,6 @@ fallback_without_grid_test() ->
 entity_without_position_ignored_by_grid_test() ->
     Pid = start_zone(config_with_grid()),
     asobi_zone:add_entity(Pid, ~"nopos", #{type => ~"marker"}),
-    timer:sleep(50),
     Result = asobi_zone:query_radius(Pid, {0.0, 0.0}, 1000.0),
     ?assertEqual([], Result),
     stop_zone(Pid).

@@ -5,6 +5,7 @@
 %% ?_assert wrapper used by rebar3 eunit's auto-discovery.
 -undef(LET).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% PropEr: random sequences of join/leave/move/reconnect on a single
 %% asobi_world_server preserve these invariants:
@@ -83,7 +84,7 @@ setup() ->
 
 cleanup(#{instance_pid := InstancePid}) ->
     catch exit(InstancePid, shutdown),
-    timer:sleep(10),
+    ?wait_until(not is_process_alive(InstancePid)),
     catch meck:unload(asobi_presence),
     catch meck:unload(asobi_repo),
     ok.
@@ -111,7 +112,6 @@ narrow_cmds(L) when is_list(L) -> L.
 reset_world(#{world_pid := Pid}) ->
     Info = asobi_world_server:get_info(Pid),
     [asobi_world_server:leave(Pid, P) || P <- maps:get(players, Info, [])],
-    timer:sleep(20),
     ok.
 
 %% --- Command generator ---
@@ -162,7 +162,6 @@ step({leave, P}, #{world_pid := Pid}, #{joined := J} = S) ->
     case sets:is_element(P, J) of
         true ->
             asobi_world_server:leave(Pid, P),
-            timer:sleep(5),
             S#{joined => sets:del_element(P, J)};
         false ->
             S
@@ -171,7 +170,6 @@ step({move, P, NewPos}, #{world_pid := Pid}, #{joined := J} = S) ->
     case sets:is_element(P, J) of
         true ->
             asobi_world_server:move_player(Pid, P, NewPos),
-            timer:sleep(2),
             S;
         false ->
             S
@@ -180,8 +178,6 @@ step({move, P, NewPos}, #{world_pid := Pid}, #{joined := J} = S) ->
 %% --- Invariant check ---
 
 check_invariants(#{world_pid := Pid}, #{joined := J}) ->
-    %% Drain pending casts.
-    timer:sleep(20),
     Info = asobi_world_server:get_info(Pid),
     Expected = sets:to_list(J),
     Actual = lists:sort(maps:get(players, Info, [])),
@@ -205,9 +201,15 @@ check_invariants(#{world_pid := Pid}, #{joined := J}) ->
 start_world() ->
     {ok, InstancePid} = asobi_world_instance:start_link(?BASE_CONFIG),
     unlink(InstancePid),
-    timer:sleep(40),
+    ?wait_until(world_running(InstancePid)),
     ServerPid = asobi_world_instance:get_child(InstancePid, asobi_world_server),
     #{instance_pid => InstancePid, world_pid => ServerPid}.
+
+world_running(InstancePid) ->
+    case asobi_world_instance:get_child(InstancePid, asobi_world_server) of
+        Pid when is_pid(Pid) -> maps:get(status, asobi_world_server:get_info(Pid)) =:= running;
+        undefined -> false
+    end.
 
 unload_stale(Modules) ->
     [

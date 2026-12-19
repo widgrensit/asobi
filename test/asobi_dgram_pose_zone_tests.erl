@@ -1,5 +1,6 @@
 -module(asobi_dgram_pose_zone_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% Pose production from inside a real zone tick: does the zone emit what the
 %% plane expects, and does it stay silent when it should?
@@ -237,19 +238,14 @@ start_zone() ->
 
 %% Takes the oldest captured pose, so consecutive calls walk the stream in the
 %% order the zone produced it.
-recv_pose() -> recv_pose(30).
-
-recv_pose(0) ->
-    no_pose;
-recv_pose(N) ->
-    case ets:first(asobi_pose_capture) of
-        '$end_of_table' ->
-            timer:sleep(20),
-            recv_pose(N - 1);
+recv_pose() ->
+    try ?wait_match(K when K =/= '$end_of_table', ets:first(asobi_pose_capture), 600) of
         Key ->
             [{Key, Body, ConnIds}] = ets:lookup(asobi_pose_capture, Key),
             ets:delete(asobi_pose_capture, Key),
             {pose, Body, ConnIds}
+    catch
+        error:{wait_match_failed, _} -> no_pose
     end.
 
 recv_delta() ->

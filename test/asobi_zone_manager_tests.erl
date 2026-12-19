@@ -1,5 +1,6 @@
 -module(asobi_zone_manager_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -define(BASE_OPTS, #{
     world_id => ~"test-world",
@@ -45,8 +46,7 @@ zone_state(ZonePid) ->
 stop_manager(#{mgr := Pid, zone_sup := ZoneSup}) ->
     catch exit(Pid, shutdown),
     catch exit(ZoneSup, shutdown),
-    timer:sleep(10),
-    ok.
+    ?wait_until(not is_process_alive(Pid) andalso not is_process_alive(ZoneSup)).
 
 zone_manager_test_() ->
     {setup, fun setup/0, fun cleanup/1, [
@@ -102,7 +102,7 @@ parked_state_is_consumed() ->
     asobi_zone_manager:park_state(Mgr, {1, 2}, #{seeded => parked}),
     {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {1, 2}),
     gen_server:stop(ZonePid),
-    timer:sleep(20),
+    ?wait_until(asobi_zone_manager:get_zone(Mgr, {1, 2}) =:= not_loaded),
     {ok, ZonePid2, created} = asobi_zone_manager:ensure_zone(Mgr, {1, 2}),
     ?assertEqual(0, map_size(zone_zone_state(ZonePid2))),
     stop_manager(Ctx).
@@ -146,7 +146,7 @@ zone_close_emits_telemetry_once() ->
     Events = with_subscription([asobi, zone, closed], {1, 2}, fun(Ref) ->
         {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {1, 2}),
         exit(ZonePid, kill),
-        timer:sleep(50),
+        ?wait_until(asobi_zone_manager:get_zone(Mgr, {1, 2}) =:= not_loaded),
         %% The manager has already cleaned up; a further cleanup pass over the
         %% same coords must not emit a second close, or a gauge built from
         %% opened minus closed drifts negative.
@@ -246,16 +246,14 @@ zone_terminated_cleanup() ->
     Ctx = #{mgr := Mgr} = start_manager(),
     {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {0, 0}),
     exit(ZonePid, kill),
-    timer:sleep(50),
-    ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {0, 0})),
+    ?wait_until(asobi_zone_manager:get_zone(Mgr, {0, 0}) =:= not_loaded),
     stop_manager(Ctx).
 
 down_monitor_cleanup() ->
     Ctx = #{mgr := Mgr} = start_manager(),
     {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {2, 1}),
     exit(ZonePid, kill),
-    timer:sleep(50),
-    ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {2, 1})),
+    ?wait_until(asobi_zone_manager:get_zone(Mgr, {2, 1}) =:= not_loaded),
     %% Can recreate after cleanup
     {ok, NewPid, created} = asobi_zone_manager:ensure_zone(Mgr, {2, 1}),
     ?assert(is_pid(NewPid)),
@@ -284,7 +282,7 @@ touch_zone_resets() ->
     Ctx = #{mgr := Mgr} = start_manager(),
     {ok, _, created} = asobi_zone_manager:ensure_zone(Mgr, {0, 0}),
     ok = asobi_zone_manager:touch_zone(Mgr, {0, 0}),
-    timer:sleep(10),
+    _ = sys:get_state(Mgr),
     ?assertMatch({ok, _}, asobi_zone_manager:get_zone(Mgr, {0, 0})),
     stop_manager(Ctx).
 
@@ -292,7 +290,7 @@ release_zone_marks_stale() ->
     Ctx = #{mgr := Mgr} = start_manager(),
     {ok, _, created} = asobi_zone_manager:ensure_zone(Mgr, {0, 0}),
     ok = asobi_zone_manager:release_zone(Mgr, {0, 0}),
-    timer:sleep(10),
+    _ = sys:get_state(Mgr),
     ?assertMatch({ok, _}, asobi_zone_manager:get_zone(Mgr, {0, 0})),
     stop_manager(Ctx).
 
@@ -305,8 +303,8 @@ stale_zone_reaped_on_sweep() ->
     {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {0, 0}),
     ok = asobi_zone_manager:release_zone(Mgr, {0, 0}),
     force_reap_sweep(Mgr),
-    ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {0, 0})),
-    ?assert(not is_process_alive(ZonePid)),
+    ?wait_until(not is_process_alive(ZonePid)),
+    ?wait_until(asobi_zone_manager:get_zone(Mgr, {0, 0}) =:= not_loaded),
     stop_manager(Ctx).
 
 %% widgrensit/asobi#559: an occupied zone used to cast `touch_zone` at the
@@ -403,9 +401,10 @@ occupied_zone_survives_reap() ->
     Ctx = #{mgr := Mgr} = start_manager(#{idle_timeout => 20}),
     {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {0, 0}),
     ok = asobi_zone:add_entity(ZonePid, <<"p1">>, #{type => ~"player", x => 0, y => 0}),
-    timer:sleep(5),
+    ok = asobi_zone:sync(ZonePid),
     ok = asobi_zone_manager:release_zone(Mgr, {0, 0}),
     force_reap_sweep(Mgr),
+    ok = asobi_zone:sync(ZonePid),
     ?assertEqual({ok, ZonePid}, asobi_zone_manager:get_zone(Mgr, {0, 0})),
     ?assert(is_process_alive(ZonePid)),
     stop_manager(Ctx).
@@ -423,9 +422,9 @@ revive_zone_replaces_reaped_zone() ->
     Self = self(),
     ok = sys:suspend(Mgr),
     _ = spawn(fun() -> Self ! {revived, asobi_zone_manager:revive_zone(Mgr, {0, 0}, ZonePid)} end),
-    timer:sleep(20),
+    ?wait_until(queue_len(Mgr) >= 1),
     exit(ZonePid, kill),
-    timer:sleep(20),
+    ?wait_until(queue_len(Mgr) >= 2),
     ok = sys:resume(Mgr),
     receive
         {revived, Result} ->
@@ -443,7 +442,7 @@ revive_zone_returns_already_recreated_zone() ->
     Ctx = #{mgr := Mgr} = start_manager(),
     {ok, ZonePid, created} = asobi_zone_manager:ensure_zone(Mgr, {1, 0}),
     exit(ZonePid, kill),
-    timer:sleep(50),
+    ?wait_until(asobi_zone_manager:get_zone(Mgr, {1, 0}) =:= not_loaded),
     {ok, NewPid, created} = asobi_zone_manager:ensure_zone(Mgr, {1, 0}),
     ?assertEqual(
         {ok, NewPid, existing}, asobi_zone_manager:revive_zone(Mgr, {1, 0}, ZonePid)
@@ -466,7 +465,12 @@ revive_zone_declines_live_zone() ->
 force_reap_sweep(Mgr) ->
     #{reap_ref := ReapRef} = sys:get_state(Mgr),
     Mgr ! {reap_idle, ReapRef},
-    timer:sleep(20).
+    _ = sys:get_state(Mgr),
+    ok.
+
+queue_len(Pid) ->
+    {message_queue_len, N} = erlang:process_info(Pid, message_queue_len),
+    N.
 
 %% Regression: per-coord state from generate_world/2 must reach the zone's
 %% init. Before this fix, the world server discarded ZoneStates entirely so

@@ -1,5 +1,6 @@
 -module(asobi_world_zone_integration_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -define(GAME, asobi_test_world_game).
 -define(BASE_CONFIG, #{
@@ -43,15 +44,53 @@ start_world(Overrides) ->
     Config = maps:merge(?BASE_CONFIG, Overrides),
     {ok, InstancePid} = asobi_world_instance:start_link(Config),
     unlink(InstancePid),
-    timer:sleep(50),
+    ?wait_until(world_running(InstancePid)),
     ServerPid = asobi_world_instance:get_child(InstancePid, asobi_world_server),
     ZoneManagerPid = asobi_world_instance:get_child(InstancePid, asobi_zone_manager),
     #{instance_pid => InstancePid, world_pid => ServerPid, zone_mgr => ZoneManagerPid}.
 
 stop_world(#{instance_pid := InstancePid}) ->
     catch exit(InstancePid, shutdown),
-    timer:sleep(10),
-    ok.
+    ?wait_until(not is_process_alive(InstancePid)).
+
+world_running(InstancePid) ->
+    case asobi_world_instance:get_child(InstancePid, asobi_world_server) of
+        Pid when is_pid(Pid) -> maps:get(status, asobi_world_server:get_info(Pid)) =:= running;
+        undefined -> false
+    end.
+
+in_zone(Mgr, Coords, EntityId) ->
+    case asobi_zone_manager:get_zone(Mgr, Coords) of
+        {ok, ZonePid} ->
+            try
+                maps:is_key(EntityId, asobi_zone:get_entities(ZonePid))
+            catch
+                exit:_ -> false
+            end;
+        not_loaded ->
+            false
+    end.
+
+zone_state_at(Mgr, Coords) ->
+    case asobi_zone_manager:get_zone(Mgr, Coords) of
+        {ok, ZonePid} ->
+            try
+                zone_state(ZonePid)
+            catch
+                exit:_ -> gone
+            end;
+        not_loaded ->
+            not_loaded
+    end.
+
+subscriber_counts(Mgr, CoordsList) ->
+    [
+        case asobi_zone_manager:get_zone(Mgr, Coords) of
+            {ok, ZonePid} -> asobi_zone:get_subscriber_count(ZonePid);
+            not_loaded -> not_loaded
+        end
+     || Coords <- CoordsList
+    ].
 
 world_zone_integration_test_() ->
     {setup, fun setup/0, fun cleanup/1, [
@@ -136,7 +175,6 @@ lazy_starts_empty() ->
 lazy_join_creates_zone() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     Active = asobi_zone_manager:get_active_zones(Mgr),
     ?assert(length(Active) > 0),
     %% spawn_position returns {100.0, 100.0}, zone_size=100 => zone {1,1}
@@ -147,11 +185,10 @@ lazy_join_creates_zone() ->
 lazy_move_creates_zone() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     %% Player starts at {100.0, 100.0} => zone {1,1}
     %% Move to {250.0, 250.0} => zone {2,2}
     asobi_world_server:move_player(Pid, ~"p1", {250.0, 250.0}),
-    timer:sleep(20),
+    ?wait_match({ok, _}, asobi_zone_manager:get_zone(Mgr, {2, 2})),
     ?assertMatch({ok, _}, asobi_zone_manager:get_zone(Mgr, {2, 2})),
     stop_world(Ctx).
 
@@ -160,7 +197,6 @@ shared_zone_process() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p2")),
-    timer:sleep(20),
     %% Both spawn at {100.0, 100.0} => zone {1,1}
     {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
     {ok, ZonePid2, existing} = asobi_zone_manager:ensure_zone(Mgr, {1, 1}),
@@ -173,12 +209,11 @@ active_zones_after_joins() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(0, length(asobi_zone_manager:get_active_zones(Mgr))),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     Count1 = length(asobi_zone_manager:get_active_zones(Mgr)),
     ?assert(Count1 > 0),
     %% Move to a new zone to bump the count
     asobi_world_server:move_player(Pid, ~"p1", {250.0, 250.0}),
-    timer:sleep(20),
+    ?wait_until(length(asobi_zone_manager:get_active_zones(Mgr)) > Count1),
     Count2 = length(asobi_zone_manager:get_active_zones(Mgr)),
     ?assert(Count2 > Count1),
     stop_world(Ctx).
@@ -190,7 +225,6 @@ active_zones_after_joins() ->
 world_input_rehomes_across_boundary() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     %% Spawns at {100.0, 100.0} => zone {1,1}
     {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
     Entities0 = asobi_zone:get_entities(ZonePid1),
@@ -206,7 +240,7 @@ world_input_rehomes_across_boundary() ->
     asobi_zone:player_input(ZonePid1, ~"p1", #{
         ~"action" => ~"move", ~"x" => 250.0, ~"y" => 250.0
     }),
-    timer:sleep(150),
+    ?wait_until(in_zone(Mgr, {2, 2}, ~"p1") andalso not in_zone(Mgr, {1, 1}, ~"p1")),
 
     ?assertMatch({ok, _}, asobi_zone_manager:get_zone(Mgr, {2, 2})),
     {ok, ZonePid2} = asobi_zone_manager:get_zone(Mgr, {2, 2}),
@@ -225,7 +259,6 @@ world_input_rehomes_across_boundary() ->
 world_input_past_far_edge_survives() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     %% Spawns at {100.0, 100.0} => zone {1,1}
     {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
 
@@ -234,7 +267,7 @@ world_input_past_far_edge_survives() ->
     asobi_zone:player_input(ZonePid1, ~"p1", #{
         ~"action" => ~"move", ~"x" => 500.0, ~"y" => 100.0
     }),
-    timer:sleep(150),
+    ?wait_match({ok, _}, asobi_zone_manager:get_zone(Mgr, {2, 1})),
 
     ?assert(is_process_alive(Pid)),
     Info = asobi_world_server:get_info(Pid),
@@ -254,7 +287,6 @@ world_input_past_far_edge_survives() ->
 world_input_within_margin_does_not_rehome() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     %% Spawns at {100.0, 100.0} => zone {1,1}, bounds x/y in [100, 200).
     {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
 
@@ -304,7 +336,6 @@ rehome_denied_by_rate_limit_survives() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     try
         ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-        timer:sleep(20),
         %% Spawns at {100.0, 100.0} => zone {1,1}.
         {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
 
@@ -312,7 +343,7 @@ rehome_denied_by_rate_limit_survives() ->
         asobi_zone:player_input(ZonePid1, ~"p1", #{
             ~"action" => ~"move", ~"x" => 220.0, ~"y" => 100.0
         }),
-        timer:sleep(150),
+        ?wait_until(in_zone(Mgr, {2, 1}, ~"p1")),
         ?assertMatch({ok, _}, asobi_zone_manager:get_zone(Mgr, {2, 1})),
         {ok, ZonePid2} = asobi_zone_manager:get_zone(Mgr, {2, 1}),
         ?assert(maps:is_key(~"p1", asobi_zone:get_entities(ZonePid2))),
@@ -322,7 +353,10 @@ rehome_denied_by_rate_limit_survives() ->
         asobi_zone:player_input(ZonePid2, ~"p1", #{
             ~"action" => ~"move", ~"x" => 220.0, ~"y" => 220.0
         }),
-        timer:sleep(150),
+        ?wait_match(
+            #{~"p1" := #{y := Y}} when Y > 199.0 andalso Y < 200.0,
+            asobi_zone:get_entities(ZonePid2)
+        ),
 
         ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {2, 2})),
         Entities = asobi_zone:get_entities(ZonePid2),
@@ -375,12 +409,14 @@ rehome_denied_by_global_limit() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     try
         ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-        timer:sleep(20),
         {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
         asobi_zone:player_input(ZonePid1, ~"p1", #{
             ~"action" => ~"move", ~"x" => 220.0, ~"y" => 100.0
         }),
-        timer:sleep(150),
+        ?wait_match(
+            #{~"p1" := #{x := X}} when X > 199.0 andalso X < 200.0,
+            asobi_zone:get_entities(ZonePid1)
+        ),
         %% The player's own budget (1000) is untouched - only the global cap
         %% can have denied this, so the hand-off must not have happened.
         ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {2, 1})),
@@ -408,7 +444,7 @@ script_owned_player_entity_survives_crossing() ->
         x => 100.0, y => 100.0, type => ~"player", hp => 7
     }),
     %% Give the zone a tick so it starts receiving ticks from the ticker.
-    timer:sleep(20),
+    ?wait_match(#{tick := T} when T > 0, zone_state(ZonePid1)),
     ?assert(maps:is_key(~"bot1", asobi_zone:get_entities(ZonePid1))),
 
     %% Move it across a boundary the same way handle_input would.
@@ -466,7 +502,7 @@ world_input_crossing_touches_only_ring_delta() ->
     %% this commit exists to remove.
     try
         ?assertEqual(ok, asobi_world_server:join(Pid, Player)),
-        timer:sleep(20),
+        ?wait_until(subscriber_counts(Mgr, [{1, 1}, {0, 0}]) =:= [1, 1]),
         %% Spawns at {100.0, 100.0} => zone {1,1}.
         {ok, Z11} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
         ?assertEqual(1, asobi_zone:get_subscriber_count(Z11)),
@@ -505,7 +541,10 @@ ring_delta_crossing(Mgr, Player, Z11, Z00, Z30) ->
         asobi_zone:player_input(Z11, Player, #{
             ~"action" => ~"move", ~"x" => 225.0, ~"y" => 100.0
         }),
-        timer:sleep(150),
+        ?wait_until(
+            subscriber_counts(Mgr, [{0, 0}, {0, 1}, {0, 2}, {3, 0}, {3, 1}, {3, 2}, {2, 1}]) =:=
+                [0, 0, 0, 1, 1, 1, 1]
+        ),
 
         SubscribeCalls = count_messages(subscribed),
         UnsubscribeCalls = count_messages(unsubscribed),
@@ -598,21 +637,22 @@ crossing_into_a_lazily_created_zone_backfills_stationary_neighbours() ->
         %% no-ops (subscribe_interest_zones/4 uses get_zone, never
         %% ensure_zone).
         ?assertEqual(ok, asobi_world_server:join(Pid, Ada)),
-        timer:sleep(20),
         ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {2, 1})),
 
         %% Bob joins (also spawns in {1,1}) and then crosses one zone east
         %% into {2,1} - the same crossing that lazily creates the zone for
         %% the first time.
         ?assertEqual(ok, asobi_world_server:join(Pid, Bob)),
-        timer:sleep(20),
         {ok, Z11} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
         %% x=225 clears zone {1,1}'s margin (edge at 200 + 15% of 100),
         %% landing in zone {2,1}.
         asobi_zone:player_input(Z11, Bob, #{
             ~"action" => ~"move", ~"x" => 225.0, ~"y" => 100.0
         }),
-        timer:sleep(150),
+        ?wait_match(
+            #{subscribers := #{Ada := {AdaPid, _}, Bob := {BobPid, _}}},
+            zone_state_at(Mgr, {2, 1})
+        ),
 
         {ok, Z21} = asobi_zone_manager:get_zone(Mgr, {2, 1}),
         %% The right pids, not just the right keys.
@@ -645,13 +685,15 @@ npc_crossing_into_an_unloaded_zone_creates_it_and_backfills() ->
         %% Ada joins at {100.0,100.0} => zone {1,1}; {2,1} is in her ring but
         %% not loaded, so her ring-subscribe to it no-ops.
         ?assertEqual(ok, asobi_world_server:join(Pid, Ada)),
-        timer:sleep(20),
         ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {2, 1})),
 
         {ok, Z11} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
         %% x=225 clears zone {1,1}'s margin (edge at 200 + 15% of 100).
         asobi_zone:add_entity(Z11, ~"npc271", #{type => ~"npc", x => 225.0, y => 100.0}),
-        timer:sleep(150),
+        ?wait_match(
+            #{subscribers := #{Ada := {AdaPid, _}}, entities := #{~"npc271" := _}},
+            zone_state_at(Mgr, {2, 1})
+        ),
 
         {ok, Z21} = asobi_zone_manager:get_zone(Mgr, {2, 1}),
         ?assertNot(maps:is_key(~"npc271", asobi_zone:get_entities(Z11))),
@@ -679,13 +721,12 @@ script_spawn_into_a_lazily_created_zone_backfills_neighbours() ->
     AdaPid = asobi_test_helpers:fake_session(Ada, self()),
     try
         ?assertEqual(ok, asobi_world_server:join(Pid, Ada)),
-        timer:sleep(20),
         ?assertEqual(not_loaded, asobi_zone_manager:get_zone(Mgr, {2, 1})),
 
         %% {225.0, 100.0} is zone {2,1} - already in Ada's interest ring
         %% (view_radius=1 from {1,1}), but not yet loaded.
         ok = asobi_world_server:spawn_at(Pid, ~"unresolvable_template", {225.0, 100.0}),
-        timer:sleep(150),
+        ?wait_match(#{subscribers := #{Ada := {AdaPid, _}}}, zone_state_at(Mgr, {2, 1})),
 
         {ok, Z21} = asobi_zone_manager:get_zone(Mgr, {2, 1}),
         ?assertMatch(#{subscribers := #{Ada := {AdaPid, _}}}, sys:get_state(Z21))
@@ -745,7 +786,6 @@ crossing_out_of_ring_removes_stationary_neighbour() ->
         %% Both spawn at {100.0, 100.0} => zone {1,1}.
         ?assertEqual(ok, asobi_world_server:join(Pid, Ada)),
         ?assertEqual(ok, asobi_world_server:join(Pid, Bob)),
-        timer:sleep(20),
         {ok, Z11} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
         ?assert(received_entity(Bob, Ada)),
 
@@ -755,7 +795,7 @@ crossing_out_of_ring_removes_stationary_neighbour() ->
         asobi_zone:player_input(Z11, Bob, #{
             ~"action" => ~"move", ~"x" => 430.0, ~"y" => 100.0
         }),
-        timer:sleep(150),
+        ?wait_until(asobi_zone:get_subscriber_count(Z11) =:= 1),
 
         %% Ada never moved, so she's still subscribed - only Bob left.
         ?assertEqual(1, asobi_zone:get_subscriber_count(Z11)),
@@ -790,7 +830,6 @@ binary_keyed_player_rehomes_across_boundary() ->
             lazy_zones => true, game_module => asobi_lua_shaped_world_game
         }),
     ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-    timer:sleep(20),
     %% Spawns at {100.0, 100.0} => zone {1,1}.
     {ok, ZonePid1} = asobi_zone_manager:get_zone(Mgr, {1, 1}),
     ?assert(maps:is_key(~"p1", asobi_zone:get_entities(ZonePid1))),
@@ -798,7 +837,7 @@ binary_keyed_player_rehomes_across_boundary() ->
     asobi_zone:player_input(ZonePid1, ~"p1", #{
         ~"action" => ~"move", ~"x" => 250.0, ~"y" => 250.0
     }),
-    timer:sleep(150),
+    ?wait_until(in_zone(Mgr, {2, 2}, ~"p1") andalso not in_zone(Mgr, {1, 1}, ~"p1")),
 
     ?assertMatch({ok, _}, asobi_zone_manager:get_zone(Mgr, {2, 2})),
     {ok, ZonePid2} = asobi_zone_manager:get_zone(Mgr, {2, 2}),
@@ -840,7 +879,6 @@ crossing_survives_zone_reaped_after_lookup() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     try
         ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-        timer:sleep(20),
         meck:new(asobi_zone_manager, [passthrough, no_link]),
         meck:expect(asobi_zone_manager, ensure_zone, fun(Ref, Coords) ->
             Result = meck:passthrough([Ref, Coords]),
@@ -848,7 +886,7 @@ crossing_survives_zone_reaped_after_lookup() ->
         end),
         %% Player starts at {100.0, 100.0} => zone {1,1}; move into {2,2}.
         asobi_world_server:move_player(Pid, ~"p1", {250.0, 250.0}),
-        timer:sleep(50),
+        ?wait_until(in_zone(Mgr, {2, 2}, ~"p1")),
         ?assert(is_process_alive(Pid)),
         {ok, ZonePid} = asobi_zone_manager:get_zone(Mgr, {2, 2}),
         ?assert(is_process_alive(ZonePid)),
