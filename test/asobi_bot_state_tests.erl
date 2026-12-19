@@ -1,5 +1,6 @@
 -module(asobi_bot_state_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% asobi_bot used to call think/2 and throw the Luerl state it got back away,
 %% so every tick re-entered the script exactly as it was loaded. A bot script
@@ -141,7 +142,7 @@ cyclic_result_survives() ->
     MatchPid = start_match(),
     BotPid = start_bot(MatchPid, ~"bot_Cyclic", Script),
     try
-        wait_until(fun() -> length(asobi_bot_input_game:inputs()) >= 3 end),
+        ?wait_until(length(asobi_bot_input_game:inputs()) >= 3, 5000),
         ?assert(is_process_alive(BotPid))
     after
         stop_process(BotPid),
@@ -162,7 +163,7 @@ callable_input_dropped() ->
     MatchPid = start_match(),
     BotPid = start_bot(MatchPid, ~"bot_Callable", Script),
     try
-        wait_until(fun() -> asobi_bot_input_game:inputs() =/= [] end),
+        ?wait_until(asobi_bot_input_game:inputs() =/= [], 5000),
         [Input | _] = asobi_bot_input_game:inputs(),
         %% The nested table survives - a bot may send what a player can.
         ?assertEqual([~"aim", ~"shoot"], lists:sort(maps:keys(Input)))
@@ -178,7 +179,7 @@ run_bot(Script, BotId, Until, Key) ->
     MatchPid = start_match(),
     BotPid = start_bot(MatchPid, BotId, Script),
     try
-        wait_until(fun() -> Until(asobi_bot_input_game:inputs()) end),
+        ?wait_until(Until(asobi_bot_input_game:inputs()), 5000),
         [
             round(V)
          || Input <- asobi_bot_input_game:inputs(),
@@ -219,18 +220,4 @@ stop_process(Pid) ->
             end;
         false ->
             ok
-    end.
-
-wait_until(Fun) ->
-    wait_until(Fun, 200).
-
-wait_until(_Fun, 0) ->
-    error(condition_never_held);
-wait_until(Fun, N) ->
-    case Fun() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(25),
-            wait_until(Fun, N - 1)
     end.

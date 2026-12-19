@@ -4,6 +4,7 @@
 %% ?LET internally that breaks proper's generator binding).
 -undef(LET).
 -include_lib("proper/include/proper.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% PropEr: for any sequence of [join, input, ...] across N players, every
 %% input that was sent eventually reaches the game module's handle_input/3
@@ -78,7 +79,7 @@ setup() ->
 
 cleanup(#{instance_pid := InstancePid}) ->
     catch exit(InstancePid, shutdown),
-    timer:sleep(10),
+    ?wait_until(not is_process_alive(InstancePid)),
     catch meck:unload(asobi_presence),
     catch meck:unload(asobi_repo),
     ok.
@@ -150,15 +151,12 @@ send_inputs(Ctx, Players, N) when is_integer(N) ->
     ),
     ok.
 
-wait_for_observation(_Ctx, _Players, _N, BudgetMs) when BudgetMs =< 0 ->
-    ok;
+%% Runs out quietly: check_all_observed/3 reports what was missing.
 wait_for_observation(Ctx, Players, N, BudgetMs) ->
-    case all_observed(Ctx, Players, N) of
-        true ->
-            ok;
-        false ->
-            timer:sleep(20),
-            wait_for_observation(Ctx, Players, N, BudgetMs - 20)
+    try
+        ?wait_until(all_observed(Ctx, Players, N), BudgetMs)
+    catch
+        error:{wait_until_failed, _} -> ok
     end.
 
 all_observed(Ctx, Players, N) ->
@@ -193,7 +191,7 @@ check_all_observed(Ctx, Players, N) ->
 reset_world(#{world_pid := Pid}) ->
     Info = asobi_world_server:get_info(Pid),
     [asobi_world_server:leave(Pid, P) || P <- maps:get(players, Info, [])],
-    timer:sleep(20),
+    _ = sys:get_state(Pid),
     ok.
 
 zone_at(#{world_pid := WorldPid}, Coords) ->
@@ -212,9 +210,12 @@ entities_at(Ctx, Coords) ->
 start_world() ->
     {ok, InstancePid} = asobi_world_instance:start_link(?BASE_CONFIG),
     unlink(InstancePid),
-    timer:sleep(40),
     ServerPid = asobi_world_instance:get_child(InstancePid, asobi_world_server),
+    ?wait_until(status(ServerPid) =:= running),
     #{instance_pid => InstancePid, world_pid => ServerPid}.
+
+status(Pid) ->
+    maps:get(status, asobi_world_server:get_info(Pid)).
 
 unload_stale(Modules) ->
     [

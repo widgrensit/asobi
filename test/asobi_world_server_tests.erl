@@ -1,5 +1,6 @@
 -module(asobi_world_server_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -define(GAME, asobi_test_world_game).
 -define(BASE_CONFIG, #{
@@ -46,14 +47,13 @@ start_world(Overrides) ->
     Config = maps:merge(?BASE_CONFIG, Overrides),
     {ok, InstancePid} = asobi_world_instance:start_link(Config),
     unlink(InstancePid),
-    %% Give time for loading -> running transition
-    timer:sleep(50),
     ServerPid = asobi_world_instance:get_child(InstancePid, asobi_world_server),
+    ?wait_until(status(ServerPid) =:= running),
     #{instance_pid => InstancePid, world_pid => ServerPid}.
 
 stop_world(#{instance_pid := InstancePid}) ->
     catch exit(InstancePid, shutdown),
-    timer:sleep(10),
+    ?wait_until(not is_process_alive(InstancePid)),
     ok.
 
 world_server_test_() ->
@@ -175,7 +175,7 @@ move_zone_unavailable_is_a_noop() ->
     %% asobi_test_world_game:spawn_position/2 always returns {100.0, 100.0},
     %% which is zone {1,1} at zone_size=100 (see ?BASE_CONFIG).
     ok = asobi_world_server:join(Pid, ~"p1"),
-    timer:sleep(20),
+    _ = sys:get_state(Pid),
     meck:new(asobi_zone_manager, [passthrough]),
     meck:expect(asobi_zone_manager, ensure_zone, fun
         (_Ref, {0, 0}) -> {error, max_zones_reached};
@@ -184,7 +184,7 @@ move_zone_unavailable_is_a_noop() ->
     try
         %% {0.0, 0.0} is zone {0,0} - a real zone-crossing, mocked to fail.
         asobi_world_server:move_player(Pid, ~"p1", {0.0, 0.0}),
-        timer:sleep(20),
+        _ = sys:get_state(Pid),
         ?assert(is_process_alive(Pid)),
         ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid)))
     after
@@ -204,7 +204,7 @@ move_zone_unavailable_after_removal_is_defensive() ->
     Ctx = start_world(),
     Pid = maps:get(world_pid, Ctx),
     ok = asobi_world_server:join(Pid, ~"p1"),
-    timer:sleep(20),
+    _ = sys:get_state(Pid),
     Counter = counters:new(1, []),
     meck:new(asobi_zone_manager, [passthrough]),
     meck:expect(asobi_zone_manager, ensure_zone, fun
@@ -221,7 +221,7 @@ move_zone_unavailable_after_removal_is_defensive() ->
     end),
     try
         asobi_world_server:move_player(Pid, ~"p1", {0.0, 0.0}),
-        timer:sleep(20),
+        _ = sys:get_state(Pid),
         ?assert(is_process_alive(Pid))
     after
         meck:unload(asobi_zone_manager)
@@ -261,7 +261,7 @@ leave_player() ->
     asobi_world_server:join(Pid, <<"p1">>),
     asobi_world_server:join(Pid, <<"p2">>),
     asobi_world_server:leave(Pid, <<"p1">>),
-    timer:sleep(20),
+    ?wait_until(count(Pid) =:= 1),
     Info = asobi_world_server:get_info(Pid),
     ?assertEqual(1, maps:get(player_count, Info)),
     stop_world(Ctx).
@@ -335,7 +335,7 @@ ets_tracks_player_world() ->
     ?assertEqual([{<<"p_ets">>, Pid}], ets:lookup(asobi_player_worlds, <<"p_ets">>)),
     asobi_world_server:join(Pid, <<"p_ets2">>),
     asobi_world_server:leave(Pid, <<"p_ets">>),
-    timer:sleep(20),
+    ?wait_until(ets:lookup(asobi_player_worlds, <<"p_ets">>) =:= []),
     ?assertEqual([], ets:lookup(asobi_player_worlds, <<"p_ets">>)),
     %% Force a graceful gen_statem stop so terminate runs and cleans up the
     %% remaining player's ETS entry. (Supervisor-shutdown does NOT call terminate
@@ -381,7 +381,11 @@ empty_phases_does_not_finish() ->
         Ctx = #{world_pid := Pid} = start_world(),
         asobi_world_server:join(Pid, <<"ph1">>),
         %% Wait several ticks; if the bug is present, world transitions to finished.
-        timer:sleep(300),
+        {running, #{game_state := #{tick_count := T0}}} = sys:get_state(Pid),
+        ?wait_match(
+            {S, #{game_state := #{tick_count := T}}} when S =/= running orelse T >= T0 + 6,
+            sys:get_state(Pid)
+        ),
         ?assertEqual(running, maps:get(status, asobi_world_server:get_info(Pid))),
         stop_world(Ctx)
     after
@@ -402,7 +406,7 @@ player_ttl_zero_removes_on_down() ->
     asobi_world_server:join(Pid, PlayerId),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
-    timer:sleep(50),
+    ?wait_until(count(Pid) =:= 0),
     ?assertEqual(0, maps:get(player_count, asobi_world_server:get_info(Pid))),
     stop_world(Ctx).
 
@@ -415,7 +419,8 @@ player_ttl_minus_one_keeps_on_down() ->
     asobi_world_server:join(Pid, PlayerId),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
-    timer:sleep(50),
+    ?wait_until(not lists:member({process, SessionPid}, monitors(Pid))),
+    _ = sys:get_state(Pid),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     stop_world(Ctx).
 
@@ -428,7 +433,9 @@ player_ttl_grace_starts_grace() ->
     asobi_world_server:join(Pid, PlayerId),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
-    timer:sleep(100),
+    ?wait_match(
+        {running, #{reconnect_state := #{disconnected := #{PlayerId := _}}}}, sys:get_state(Pid)
+    ),
     %% Player remains in the world during grace (entity may be hidden by
     %% during_grace=removed but the player record is preserved for reconnect).
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
@@ -498,7 +505,10 @@ reconnect_with_no_live_session_returns_error() ->
     ?assertEqual(ok, asobi_world_server:join(Pid, PlayerId)),
     ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid))),
     exit(SessionPid, kill),
-    timer:sleep(100),
+    ?wait_match(
+        {running, #{reconnect_state := #{disconnected := #{PlayerId := _}}}}, sys:get_state(Pid)
+    ),
+    ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= []),
     %% No new session registered before reconnecting.
     ?assertEqual({error, no_live_session}, asobi_world_server:reconnect(Pid, PlayerId)),
     ?assert(is_process_alive(Pid)),
@@ -514,7 +524,10 @@ failed_reconnect_leaves_grace_intact() ->
     S1 = asobi_test_helpers:fake_session(PlayerId),
     ?assertEqual(ok, asobi_world_server:join(Pid, PlayerId)),
     exit(S1, kill),
-    timer:sleep(100),
+    ?wait_match(
+        {running, #{reconnect_state := #{disconnected := #{PlayerId := _}}}}, sys:get_state(Pid)
+    ),
+    ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= []),
     ?assertEqual({error, no_live_session}, asobi_world_server:reconnect(Pid, PlayerId)),
     {_StateName, #{reconnect_state := #{disconnected := #{PlayerId := _}}}} = sys:get_state(Pid),
     asobi_test_helpers:with_session(PlayerId, fun() ->
@@ -591,7 +604,7 @@ broadcast_in_running_does_not_kill_the_world_test() ->
     Ctx = #{world_pid := Pid} = start_world(),
     ok = asobi_world_server:join(Pid, ~"p1"),
     gen_statem:cast(Pid, {broadcast_event, world_notice, #{msg => ~"hello"}}),
-    timer:sleep(30),
+    _ = sys:get_state(Pid),
     ?assert(is_process_alive(Pid)),
     ?assertEqual(running, maps:get(status, asobi_world_server:get_info(Pid))),
     stop_world(Ctx).
@@ -622,7 +635,7 @@ broadcast_oversized_payload_is_rejected() ->
     end),
     HugePayload = #{data => binary:copy(~"a", 70000)},
     gen_statem:cast(Pid, {broadcast_event, ~"huge", HugePayload}),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     Received = flush_sent(),
     ?assertEqual([], [M || {sent, _, {world_event, ~"huge", _}} = M <- Received]),
     meck:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
@@ -637,7 +650,7 @@ broadcast_normal_payload_is_delivered() ->
         ok
     end),
     gen_statem:cast(Pid, {broadcast_event, ~"small", #{msg => ~"hi"}}),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     Received = flush_sent(),
     ?assert(length([M || {sent, _, {world_event, ~"small", _}} = M <- Received]) >= 1),
     meck:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
@@ -657,7 +670,7 @@ flush_sent() ->
 vote_calls_into_finished_world_error() ->
     Ctx = #{world_pid := Pid} = start_world(),
     asobi_world_server:cancel(Pid),
-    wait_for_world_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     ?assertEqual(
         {error, not_in_match},
         gen_statem:call(Pid, {cast_vote, ~"pf1", ~"v1", ~"o1"}, 2000)
@@ -677,7 +690,7 @@ vote_calls_into_finished_world_error() ->
 unexpected_call_to_finished_world_replies_not_in_match() ->
     Ctx = #{world_pid := Pid} = start_world(),
     asobi_world_server:cancel(Pid),
-    wait_for_world_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     ?assertEqual(
         {error, not_in_match},
         gen_statem:call(Pid, {reconnect, ~"pf1"}, 2000)
@@ -703,16 +716,15 @@ cast_vote_non_binary_option_does_not_crash_world() ->
     ?assertEqual(running, maps:get(status, asobi_world_server:get_info(Pid))),
     stop_world(Ctx).
 
-wait_for_world_status(_Pid, _Status, 0) ->
-    error(timeout_waiting_for_status);
-wait_for_world_status(Pid, Status, N) ->
-    case maps:get(status, asobi_world_server:get_info(Pid), undefined) of
-        Status ->
-            ok;
-        _ ->
-            timer:sleep(20),
-            wait_for_world_status(Pid, Status, N - 1)
-    end.
+status(Pid) ->
+    maps:get(status, asobi_world_server:get_info(Pid)).
+
+count(Pid) ->
+    maps:get(player_count, asobi_world_server:get_info(Pid)).
+
+monitors(Pid) ->
+    {monitors, Monitors} = process_info(Pid, monitors),
+    Monitors.
 
 %% asobi#462 regression guard: the world cast_vote path was guard-free and
 %% forwarded any option straight to asobi_vote_server; the fix guards it with
@@ -898,26 +910,15 @@ dies_in_hook() ->
         try
             meck:expect(asobi_game_join, invoke, fun(Mod, P, C, GS) ->
                 exit(SessionPid, kill),
-                wait_until_gone(PlayerId, 50),
+                ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= [], 250),
                 meck:passthrough([Mod, P, C, GS])
             end),
             ?assertEqual(ok, asobi_world_server:join_if_session(Pid, PlayerId))
         after
             meck:unload(asobi_game_join)
         end,
-        timer:sleep(150),
+        ?wait_until(count(Pid) =:= 0),
         ?assertEqual(0, maps:get(player_count, asobi_world_server:get_info(Pid)))
     after
         stop_world(Ctx)
-    end.
-
-wait_until_gone(_PlayerId, 0) ->
-    ok;
-wait_until_gone(PlayerId, N) ->
-    case pg:get_members(nova_scope, {player, PlayerId}) of
-        [] ->
-            ok;
-        _ ->
-            timer:sleep(5),
-            wait_until_gone(PlayerId, N - 1)
     end.

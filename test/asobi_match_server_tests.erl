@@ -1,5 +1,6 @@
 -module(asobi_match_server_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -define(GAME, asobi_test_game).
 -define(BASE_CONFIG, #{game_module => ?GAME, min_players => 2, max_players => 4, tick_rate => 50}).
@@ -174,7 +175,7 @@ join_adds_player() ->
 join_rejects_full() ->
     Pid = start_match(#{min_players => 1, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:join(Pid, ~"p2"),
     ?assertMatch({error, match_full}, asobi_match_server:join(Pid, ~"p3")),
     stop(Pid).
@@ -193,7 +194,7 @@ transitions_to_running() ->
     Info1 = asobi_match_server:get_info(Pid),
     ?assertEqual(waiting, maps:get(status, Info1)),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     Info2 = asobi_match_server:get_info(Pid),
     ?assertEqual(running, maps:get(status, Info2)),
     ?assertEqual(2, maps:get(player_count, Info2)),
@@ -203,9 +204,9 @@ leave_removes_player() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     asobi_match_server:leave(Pid, ~"p1"),
-    timer:sleep(50),
+    ?wait_until(count(Pid) =:= 1),
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(1, maps:get(player_count, Info)),
     ?assertEqual([~"p2"], maps:get(players, Info)),
@@ -216,7 +217,7 @@ leave_last_stops() ->
     unlink(Pid),
     Ref = monitor(process, Pid),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     asobi_match_server:leave(Pid, ~"p1"),
     receive
         {'DOWN', Ref, process, Pid, {shutdown, empty}} -> ok
@@ -228,9 +229,9 @@ input_queued() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     asobi_match_server:handle_input(Pid, ~"p1", #{~"action" => ~"move"}),
-    timer:sleep(100),
+    ?wait_match({running, #{input_queue := []}}, sys:get_state(Pid)),
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(running, maps:get(status, Info)),
     stop(Pid).
@@ -239,9 +240,9 @@ invalid_input_survives() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     asobi_match_server:handle_input(Pid, ~"p1", #{~"action" => ~"invalid"}),
-    timer:sleep(100),
+    ?wait_match({running, #{input_queue := []}}, sys:get_state(Pid)),
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(running, maps:get(status, Info)),
     stop(Pid).
@@ -249,7 +250,10 @@ invalid_input_survives() ->
 tick_executes() ->
     Pid = start_match(#{min_players => 1, max_players => 2, tick_rate => 20}),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(200),
+    ?wait_match(
+        {S, #{game_state := #{tick_count := N}}} when S =/= running orelse N >= 3,
+        sys:get_state(Pid)
+    ),
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(running, maps:get(status, Info)),
     stop(Pid).
@@ -258,11 +262,11 @@ pause_resume() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ?assertMatch(#{status := paused}, asobi_match_server:get_info(Pid)),
     ok = asobi_match_server:resume(Pid),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertMatch(#{status := running}, asobi_match_server:get_info(Pid)),
     stop(Pid).
 
@@ -270,7 +274,7 @@ pause_already_paused() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ?assertMatch({error, already_paused}, asobi_match_server:pause(Pid)),
     stop(Pid).
@@ -279,7 +283,7 @@ resume_not_paused() ->
     Pid = start_match(),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertMatch({error, not_paused}, asobi_match_server:resume(Pid)),
     stop(Pid).
 
@@ -289,7 +293,7 @@ cancel_match() ->
     Ref = monitor(process, Pid),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertMatch(#{status := running}, asobi_match_server:get_info(Pid)),
     asobi_match_server:cancel(Pid),
     receive
@@ -304,7 +308,7 @@ cancel_from_paused() ->
     Ref = monitor(process, Pid),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     asobi_match_server:cancel(Pid),
     receive
@@ -386,7 +390,9 @@ waiting_seat_released_with_the_session() ->
         ok = asobi_match_server:join(Pid, ~"seat6"),
         ?assert(asobi_match_server:waiting_seat(~"seat6")),
         asobi_test_helpers:release_session(~"seat6", Goes),
-        ok = await_roster(Pid, 1, 50),
+        ?wait_match(
+            {_, #{players := Players}} when map_size(Players) =:= 1, sys:get_state(Pid), 1000
+        ),
         ?assertNot(asobi_match_server:waiting_seat(~"seat6")),
         ?assert(asobi_match_server:waiting_seat(~"seat5"))
     after
@@ -409,18 +415,6 @@ waiting_seat_needs_a_session() ->
         end)
     after
         stop(Pid)
-    end.
-
-%% The match sees the session go down on its own schedule, not the test's.
-await_roster(_Pid, _Size, 0) ->
-    timeout;
-await_roster(Pid, Size, N) ->
-    case sys:get_state(Pid) of
-        {_, #{players := Players}} when map_size(Players) =:= Size ->
-            ok;
-        _ ->
-            timer:sleep(20),
-            await_roster(Pid, Size, N - 1)
     end.
 
 %% A seated player who joins again with no session has lost the monitor that
@@ -481,12 +475,12 @@ get_info_all_states() ->
     ?assertMatch(#{status := waiting}, asobi_match_server:get_info(Pid)),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertMatch(#{status := running}, asobi_match_server:get_info(Pid)),
     ok = asobi_match_server:pause(Pid),
     ?assertMatch(#{status := paused}, asobi_match_server:get_info(Pid)),
     ok = asobi_match_server:resume(Pid),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertMatch(#{status := running}, asobi_match_server:get_info(Pid)),
     stop(Pid).
 
@@ -496,12 +490,12 @@ state_backup_recovery() ->
     unlink(Pid),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    timer:sleep(100),
+    ?wait_match([{MatchId, running, _}], ets:lookup(asobi_match_state, MatchId)),
     exit(Pid, kill),
-    timer:sleep(50),
+    ?wait_until(not is_process_alive(Pid)),
     ?assertMatch([{MatchId, running, _}], ets:lookup(asobi_match_state, MatchId)),
     Pid2 = start_match(#{match_id => MatchId}),
-    timer:sleep(50),
+    ?wait_until(status(Pid2) =:= running),
     Info = asobi_match_server:get_info(Pid2),
     ?assertEqual(running, maps:get(status, Info)),
     ?assertEqual(2, maps:get(player_count, Info)),
@@ -541,12 +535,15 @@ disconnect_starts_grace() ->
     }),
     SessionPid = asobi_test_helpers:fake_session(~"disconnect_starts_grace_p1"),
     ok = asobi_match_server:join(Pid, ~"disconnect_starts_grace_p1"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     %% Match transitioned to running; player count is 1.
     ?assertEqual(1, maps:get(player_count, asobi_match_server:get_info(Pid))),
 
     exit(SessionPid, kill),
-    timer:sleep(50),
+    ?wait_match(
+        {running, #{reconnect_state := #{disconnected := #{~"disconnect_starts_grace_p1" := _}}}},
+        sys:get_state(Pid)
+    ),
     %% Player still counted — grace is active.
     ?assertEqual(1, maps:get(player_count, asobi_match_server:get_info(Pid))),
     stop(Pid).
@@ -559,7 +556,7 @@ disconnect_no_policy_leaves() ->
     PidRef = monitor(process, Pid),
     SessionPid = asobi_test_helpers:fake_session(~"disconnect_no_policy_leaves_p1"),
     ok = asobi_match_server:join(Pid, ~"disconnect_no_policy_leaves_p1"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
 
     exit(SessionPid, kill),
     %% Single-player match shuts down on last leave.
@@ -586,16 +583,20 @@ reconnect_within_grace_keeps() ->
     }),
     SessionPid1 = asobi_test_helpers:fake_session(~"reconnect_within_grace_keeps_p1"),
     ok = asobi_match_server:join(Pid, ~"reconnect_within_grace_keeps_p1"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
 
     exit(SessionPid1, kill),
-    timer:sleep(30),
+    ?wait_match(
+        {running, #{
+            reconnect_state := #{disconnected := #{~"reconnect_within_grace_keeps_p1" := _}}
+        }},
+        sys:get_state(Pid)
+    ),
     %% Replace the registered session with a fresh fake.
     catch pg:leave(nova_scope, {player, ~"reconnect_within_grace_keeps_p1"}, SessionPid1),
     SessionPid2 = asobi_test_helpers:fake_session(~"reconnect_within_grace_keeps_p1"),
     try
         ?assertEqual(ok, asobi_match_server:reconnect(Pid, ~"reconnect_within_grace_keeps_p1")),
-        timer:sleep(30),
         ?assertEqual(1, maps:get(player_count, asobi_match_server:get_info(Pid)))
     after
         %% Left alive, this session stayed registered under `{player, <<"p1">>}`
@@ -611,7 +612,7 @@ reconnect_no_policy_errors() ->
     SessionPid = asobi_test_helpers:fake_session(~"reconnect_no_policy_errors_p1"),
     try
         ok = asobi_match_server:join(Pid, ~"reconnect_no_policy_errors_p1"),
-        timer:sleep(50),
+        ?wait_until(status(Pid) =:= running),
         ?assertMatch(
             {error, no_reconnect_policy},
             asobi_match_server:reconnect(Pid, ~"reconnect_no_policy_errors_p1")
@@ -667,9 +668,12 @@ reconnect_with_no_live_session_returns_error() ->
     PlayerId = ~"reconnect_no_session_280",
     SessionPid = asobi_test_helpers:fake_session(PlayerId),
     ok = asobi_match_server:join(Pid, PlayerId),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     exit(SessionPid, kill),
-    timer:sleep(100),
+    ?wait_match(
+        {running, #{reconnect_state := #{disconnected := #{PlayerId := _}}}}, sys:get_state(Pid)
+    ),
+    ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= []),
     %% No new session registered before reconnecting.
     ?assertEqual({error, no_live_session}, asobi_match_server:reconnect(Pid, PlayerId)),
     ?assert(is_process_alive(Pid)),
@@ -696,15 +700,17 @@ failed_reconnect_leaves_grace_intact() ->
     PlayerId = ~"retry_after_no_session_280",
     SessionPid1 = asobi_test_helpers:fake_session(PlayerId),
     ok = asobi_match_server:join(Pid, PlayerId),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     exit(SessionPid1, kill),
-    timer:sleep(100),
+    ?wait_match(
+        {running, #{reconnect_state := #{disconnected := #{PlayerId := _}}}}, sys:get_state(Pid)
+    ),
+    ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= []),
     ?assertEqual({error, no_live_session}, asobi_match_server:reconnect(Pid, PlayerId)),
     {_StateName, #{reconnect_state := #{disconnected := #{PlayerId := _}}}} = sys:get_state(Pid),
     catch pg:leave(nova_scope, {player, PlayerId}, SessionPid1),
     asobi_test_helpers:with_session(PlayerId, fun() ->
         ?assertEqual(ok, asobi_match_server:reconnect(Pid, PlayerId)),
-        timer:sleep(30),
         ?assertEqual(1, maps:get(player_count, asobi_match_server:get_info(Pid)))
     end),
     stop(Pid).
@@ -720,13 +726,12 @@ waiting_down_removes_player() ->
     SessionPid1 = asobi_test_helpers:fake_session(~"p285_waiting_1"),
     ok = asobi_match_server:join(Pid, ~"p285_waiting_1"),
     ok = asobi_match_server:join(Pid, ~"p285_waiting_2"),
-    timer:sleep(50),
     Info0 = asobi_match_server:get_info(Pid),
     ?assertEqual(waiting, maps:get(status, Info0)),
     ?assertEqual(2, maps:get(player_count, Info0)),
 
     exit(SessionPid1, kill),
-    timer:sleep(100),
+    ?wait_until(count(Pid) =:= 1),
     ?assert(is_process_alive(Pid)),
     Info1 = asobi_match_server:get_info(Pid),
     ?assertEqual(waiting, maps:get(status, Info1)),
@@ -744,7 +749,7 @@ paused_down_no_policy_leaves() ->
     Ref = monitor(process, Pid),
     SessionPid = asobi_test_helpers:fake_session(~"p285_paused_nopolicy"),
     ok = asobi_match_server:join(Pid, ~"p285_paused_nopolicy"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ?assertMatch(#{status := paused}, asobi_match_server:get_info(Pid)),
 
@@ -784,12 +789,15 @@ paused_down_starts_grace() ->
     Ref = monitor(process, Pid),
     SessionPid = asobi_test_helpers:fake_session(~"p285_paused_policy"),
     ok = asobi_match_server:join(Pid, ~"p285_paused_policy"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ?assertMatch(#{status := paused}, asobi_match_server:get_info(Pid)),
 
     exit(SessionPid, kill),
-    timer:sleep(50),
+    ?wait_match(
+        {paused, #{reconnect_state := #{disconnected := #{~"p285_paused_policy" := _}}}},
+        sys:get_state(Pid)
+    ),
     %% Grace active - player still counted, match server alive.
     ?assert(is_process_alive(Pid)),
     Info = asobi_match_server:get_info(Pid),
@@ -827,7 +835,7 @@ grace_expiry_of_last_player_stops_match() ->
     PlayerId = ~"p292_grace_last",
     SessionPid = asobi_test_helpers:fake_session(PlayerId),
     ok = asobi_match_server:join(Pid, PlayerId),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertEqual(1, maps:get(player_count, asobi_match_server:get_info(Pid))),
 
     exit(SessionPid, kill),
@@ -855,11 +863,11 @@ grace_expiry_with_players_left_keeps_match() ->
     SessionPid = asobi_test_helpers:fake_session(~"p292_grace_gone"),
     ok = asobi_match_server:join(Pid, ~"p292_grace_gone"),
     ok = asobi_match_server:join(Pid, ~"p292_grace_stays"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertEqual(2, maps:get(player_count, asobi_match_server:get_info(Pid))),
 
     exit(SessionPid, kill),
-    timer:sleep(500),
+    ?wait_until(count(Pid) =:= 1),
     ?assert(is_process_alive(Pid)),
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(1, maps:get(player_count, Info)),
@@ -888,10 +896,13 @@ reconnect_while_paused_succeeds() ->
     PlayerId = ~"p285_reconnect_paused",
     SessionPid1 = asobi_test_helpers:fake_session(PlayerId),
     ok = asobi_match_server:join(Pid, PlayerId),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     exit(SessionPid1, kill),
-    timer:sleep(100),
+    ?wait_match(
+        {paused, #{reconnect_state := #{disconnected := #{PlayerId := _}}}}, sys:get_state(Pid)
+    ),
+    ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= []),
     %% Grace active (see paused_down_starts_grace/0) - a real session
     %% arriving now must be able to reconnect before resume/1 is called.
     asobi_test_helpers:with_session(PlayerId, fun() ->
@@ -922,7 +933,7 @@ input_while_waiting_is_dropped() ->
     Pid = start_match(#{min_players => 2, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"p290_waiting_input"),
     asobi_match_server:handle_input(Pid, ~"p290_waiting_input", #{~"action" => ~"move"}),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     ?assert(is_process_alive(Pid)),
     ?assertMatch(#{status := waiting}, asobi_match_server:get_info(Pid)),
     stop(Pid).
@@ -954,10 +965,10 @@ vote_calls_while_waiting_error() ->
 input_while_paused_is_dropped() ->
     Pid = start_match(#{min_players => 1, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"p290_paused_input"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     asobi_match_server:handle_input(Pid, ~"p290_paused_input", #{~"action" => ~"move"}),
-    timer:sleep(50),
+    _ = sys:get_state(Pid),
     ?assert(is_process_alive(Pid)),
     ?assertMatch(#{status := paused}, asobi_match_server:get_info(Pid)),
     stop(Pid).
@@ -968,7 +979,7 @@ input_while_paused_is_dropped() ->
 vote_calls_while_paused_error() ->
     Pid = start_match(#{min_players => 1, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"p290_paused_vote"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ?assertEqual({error, match_paused}, gen_statem:call(Pid, {start_vote, #{}}, 2000)),
     ?assertEqual(
@@ -986,7 +997,7 @@ vote_calls_while_paused_error() ->
 join_while_paused_errors() ->
     Pid = start_match(#{min_players => 1, max_players => 4}),
     ok = asobi_match_server:join(Pid, ~"p290_paused_join1"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ?assertEqual(
         {error, match_paused}, gen_statem:call(Pid, {join, ~"p290_paused_join2", #{}}, 2000)
@@ -1015,8 +1026,7 @@ leave_notifies_session() ->
     ok = asobi_match_server:join(Pid, ~"p_left_b"),
     meck:reset(asobi_presence),
     ok = asobi_match_server:leave(Pid, ~"p_left_a"),
-    timer:sleep(50),
-    ?assert(meck:called(asobi_presence, send, [~"p_left_a", {match_left, Pid}])),
+    ?wait_until(meck:called(asobi_presence, send, [~"p_left_a", {match_left, Pid}])),
     stop(Pid).
 
 refused_join_notifies_nobody() ->
@@ -1064,7 +1074,6 @@ locked_keeps_roster() ->
     ok = asobi_match_server:join(Pid, ~"p_keep1"),
     ok = asobi_match_server:join(Pid, ~"p_keep2"),
     ok = asobi_match_server:set_joinable(Pid, false),
-    timer:sleep(50),
     Info = asobi_match_server:get_info(Pid),
     ?assertEqual(2, maps:get(player_count, Info)),
     ?assertEqual(running, maps:get(status, Info)),
@@ -1073,10 +1082,9 @@ locked_keeps_roster() ->
 set_joinable_while_paused() ->
     Pid = start_match(#{min_players => 1}),
     ok = asobi_match_server:join(Pid, ~"p_pause_lock"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ok = asobi_match_server:pause(Pid),
     ok = asobi_match_server:set_joinable(Pid, false),
-    timer:sleep(50),
     ok = asobi_match_server:resume(Pid),
     ?assertMatch({error, match_locked}, asobi_match_server:join(Pid, ~"p_pause_lock2")),
     stop(Pid).
@@ -1152,11 +1160,11 @@ broadcast_in_finished_is_not_swallowed_test() ->
     meck:expect(asobi_test_game, tick, fun(GS) -> {finished, #{winner => ~"p1"}, GS} end),
     Pid = start_match(#{min_players => 1, max_players => 2, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    wait_for_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     ?assertEqual(finished, maps:get(status, asobi_match_server:get_info(Pid))),
 
     asobi_match_server:broadcast_event(Pid, game_over, #{winner => ~"p1"}),
-    timer:sleep(20),
+    _ = sys:get_state(Pid),
     ?assert(is_process_alive(Pid)),
     %% Still in `finished`, with its 5s state_timeout `cleanup` pending -
     %% stop the process before tearing down mecks, or the timer fires after
@@ -1176,10 +1184,10 @@ vote_calls_into_finished_match_error_test() ->
     Pid = start_match(#{min_players => 2, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"pf1"),
     ok = asobi_match_server:join(Pid, ~"pf2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertEqual(running, maps:get(status, asobi_match_server:get_info(Pid))),
     asobi_match_server:cancel(Pid),
-    wait_for_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     ?assertEqual(
         {error, not_in_match},
         gen_statem:call(Pid, {cast_vote, ~"pf1", ~"v1", ~"o1"}, 2000)
@@ -1202,10 +1210,10 @@ unexpected_call_to_finished_match_replies_not_in_match_test() ->
     Pid = start_match(#{min_players => 2, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"pf1"),
     ok = asobi_match_server:join(Pid, ~"pf2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertEqual(running, maps:get(status, asobi_match_server:get_info(Pid))),
     asobi_match_server:cancel(Pid),
-    wait_for_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     ?assertEqual(
         {error, not_in_match},
         gen_statem:call(Pid, {reconnect, ~"pf1"}, 2000)
@@ -1227,7 +1235,7 @@ cast_vote_non_binary_option_does_not_crash_match_test() ->
     Pid = start_match(#{min_players => 2, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"pnb1"),
     ok = asobi_match_server:join(Pid, ~"pnb2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertEqual(running, maps:get(status, asobi_match_server:get_info(Pid))),
     ?assertEqual(
         {error, invalid_option},
@@ -1250,7 +1258,7 @@ cast_vote_list_option_reaches_vote_server_test() ->
     Pid = start_match(#{min_players => 2, max_players => 2}),
     ok = asobi_match_server:join(Pid, ~"pl1"),
     ok = asobi_match_server:join(Pid, ~"pl2"),
-    timer:sleep(50),
+    ?wait_until(status(Pid) =:= running),
     ?assertEqual(running, maps:get(status, asobi_match_server:get_info(Pid))),
     {ok, VotePid} = asobi_match_server:start_vote(Pid, #{
         vote_id => ~"v1",
@@ -1291,7 +1299,10 @@ empty_phases_does_not_finish_test() ->
     meck:expect(asobi_test_game, phases, fun(_GameConfig) -> [] end),
     Pid = start_match(#{min_players => 1, max_players => 2, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
-    timer:sleep(100),
+    ?wait_match(
+        {S, #{game_state := #{tick_count := N}}} when S =/= running orelse N >= 3,
+        sys:get_state(Pid)
+    ),
     ?assertEqual(running, maps:get(status, asobi_match_server:get_info(Pid))),
     gen_statem:stop(Pid),
     meck:unload(asobi_test_game),
@@ -1308,9 +1319,9 @@ finished_match_counts_each_participant_once_test() ->
     Pid = start_match(#{min_players => 2, max_players => 4, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    wait_for_status(Pid, running, 60),
+    ?wait_until(status(Pid) =:= running, 1200),
     asobi_match_server:cancel(Pid),
-    wait_for_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     gen_statem:stop(Pid),
     %% One row per participant, no more: entering `finished` is the only
     %% place that counts, and it happens once per match.
@@ -1326,7 +1337,7 @@ finished_match_records_winner_and_loser_test() ->
     Pid = start_match(#{min_players => 2, max_players => 2, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    wait_for_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     gen_statem:stop(Pid),
     meck:unload(asobi_test_game),
     ?assertEqual([{~"p1", 1, 0}], ets:lookup(?STATS_TAB, ~"p1")),
@@ -1341,20 +1352,15 @@ duplicate_match_record_leaves_stats_alone_test() ->
     Pid = start_match(#{min_players => 2, max_players => 4, tick_rate => 10}),
     ok = asobi_match_server:join(Pid, ~"p1"),
     ok = asobi_match_server:join(Pid, ~"p2"),
-    wait_for_status(Pid, running, 60),
+    ?wait_until(status(Pid) =:= running, 1200),
     asobi_match_server:cancel(Pid),
-    wait_for_status(Pid, finished, 60),
+    ?wait_until(status(Pid) =:= finished, 1200),
     gen_statem:stop(Pid),
     ?assertEqual(0, ets:info(?STATS_TAB, size)),
     cleanup(ok).
 
-wait_for_status(_Pid, _Status, 0) ->
-    error(timeout_waiting_for_status);
-wait_for_status(Pid, Status, N) ->
-    case maps:get(status, asobi_match_server:get_info(Pid), undefined) of
-        Status ->
-            ok;
-        _ ->
-            timer:sleep(20),
-            wait_for_status(Pid, Status, N - 1)
-    end.
+status(Pid) ->
+    maps:get(status, asobi_match_server:get_info(Pid)).
+
+count(Pid) ->
+    maps:get(player_count, asobi_match_server:get_info(Pid)).

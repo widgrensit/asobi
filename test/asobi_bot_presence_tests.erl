@@ -1,5 +1,6 @@
 -module(asobi_bot_presence_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% S5: asobi_bot used to re-define core's ?PG_SCOPE and call pg:join/3
 %% itself, so a bot was a delivery target that asobi_presence knew nothing
@@ -64,7 +65,7 @@ player_counts_online() ->
     asobi_presence:send(~"presence_p1", {notification, #{~"id" => ~"n1"}}),
     ?assertEqual({asobi_message, {notification, #{~"id" => ~"n1"}}}, next_relayed()),
     stop_relay(Pid),
-    wait_until(fun() -> asobi_presence:online_count() =:= Before end).
+    ?wait_until(asobi_presence:online_count() =:= Before, 5000).
 
 bot_addressable_not_online() ->
     Before = asobi_presence:online_count(),
@@ -121,7 +122,7 @@ bot_tracked_and_uncounted() ->
 bot_receives_match_state() ->
     MatchPid = start_match(#{min_players => 1}),
     BotPid = start_bot(MatchPid, ~"bot_Neon"),
-    wait_until(fun() -> maps:get(game_state, bot_state(BotPid)) =/= #{} end),
+    ?wait_until(maps:get(game_state, bot_state(BotPid)) =/= #{}, 5000),
     ?assertEqual(#{score => 0}, maps:get(game_state, bot_state(BotPid))),
     stop_process(BotPid),
     stop_process(MatchPid).
@@ -140,7 +141,7 @@ bot_receives_shared_match_state() ->
     %% after, not a tail of stop calls: a failing assertion here must not
     %% leave a ticking match behind for the next test module to trip over.
     try
-        wait_until(fun() -> maps:get(game_state, bot_state(BotPid)) =/= #{} end),
+        ?wait_until(maps:get(game_state, bot_state(BotPid)) =/= #{}, 5000),
         ?assertMatch(
             #{~"world" := #{npcs := 0}, ~"tick" := _},
             maps:get(game_state, bot_state(BotPid))
@@ -176,7 +177,7 @@ bot_receives_vote_start() ->
         window_ms => 5000,
         method => ~"plurality"
     }),
-    wait_until(fun() -> maps:get(phase, bot_state(BotPid)) =:= voting end),
+    ?wait_until(maps:get(phase, bot_state(BotPid)) =:= voting, 5000),
     ?assertEqual(voting, maps:get(phase, bot_state(BotPid))),
     stop_process(BotPid),
     stop_process(MatchPid).
@@ -192,7 +193,7 @@ finished_bot_untracked() ->
     after 2000 ->
         error(bot_still_running)
     end,
-    wait_until(fun() -> asobi_presence:get_status(BotId) =:= offline end),
+    ?wait_until(asobi_presence:get_status(BotId) =:= offline, 5000),
     ?assertEqual(offline, asobi_presence:get_status(BotId)),
     stop_process(MatchPid).
 
@@ -212,8 +213,10 @@ bot_state(BotPid) ->
     sys:get_state(BotPid).
 
 session_pid(MatchPid, PlayerId) ->
-    {_StateName, #{players := Players}} = sys:get_state(MatchPid),
-    maps:get(session_pid, maps:get(PlayerId, Players)).
+    {_StateName, #{players := #{PlayerId := #{session_pid := SessionPid}}}} = sys:get_state(
+        MatchPid
+    ),
+    SessionPid.
 
 relay() ->
     Parent = self(),
@@ -257,18 +260,4 @@ stop_process(Pid) ->
             end;
         false ->
             ok
-    end.
-
-wait_until(Fun) ->
-    wait_until(Fun, 200).
-
-wait_until(_Fun, 0) ->
-    error(condition_never_held);
-wait_until(Fun, N) ->
-    case Fun() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(25),
-            wait_until(Fun, N - 1)
     end.

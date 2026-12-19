@@ -1,5 +1,6 @@
 -module(asobi_lua_world_integration_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% asobi#246: spawn_templates/1, terrain_provider/1, and phases/1 all silently
 %% no-op'd in production because asobi_world_server calls them with the raw
@@ -47,8 +48,8 @@ start_world(Config) ->
     ok = ensure_pg_scope(),
     {ok, InstancePid} = asobi_world_instance:start_link(Config),
     unlink(InstancePid),
-    %% loading -> running transition, same wait asobi_world_server_tests uses.
-    timer:sleep(50),
+    WorldPid = child_pid(InstancePid, asobi_world_server),
+    ?wait_until(maps:get(status, asobi_world_server:get_info(WorldPid)) =:= running),
     InstancePid.
 
 spawn_templates_reach_a_real_zone_test_() ->
@@ -63,16 +64,13 @@ spawn_templates_reach_a_real_zone_test_() ->
             %% base_state keys are atom-shaped at insertion (asobi_lua#118) -
             %% this poll can never observe a half-converted entity, whichever
             %% tick it lands on.
-            Probes = poll_until(
-                fun() ->
-                    Entities = asobi_zone:get_entities(ZonePid),
-                    [
-                        E
-                     || {_Id, E} <- maps:to_list(Entities),
-                        maps:get(type, E, undefined) =:= ~"object"
-                    ]
-                end,
-                fun(Found) -> Found =/= [] end,
+            Probes = ?wait_match(
+                [_ | _],
+                [
+                    E
+                 || {_Id, E} <- maps:to_list(asobi_zone:get_entities(ZonePid)),
+                    maps:get(type, E, undefined) =:= ~"object"
+                ],
                 2000
             ),
             ?assertEqual(1, length(Probes)),
@@ -108,17 +106,16 @@ zone_crossing_rehomes_lua_player_test_() ->
             %% rehomed. join/2 is what a real client connection does before
             %% sending any input.
             ok = asobi_world_server:join(WorldPid, ~"p1"),
-            timer:sleep(20),
-            {ok, ZoneAPid} = asobi_zone_manager:get_zone(ZoneManagerPid, {0, 0}),
+            {ok, ZoneAPid} = ?wait_match(
+                {ok, _}, asobi_zone_manager:get_zone(ZoneManagerPid, {0, 0})
+            ),
 
             %% Place the player well inside zone (0,0) (boundary at x=100).
             ok = asobi_zone:player_input(ZoneAPid, ~"p1", #{
                 ~"kind" => ~"move", ~"x" => 50, ~"y" => 50
             }),
-            InZoneA = poll_until(
-                fun() -> maps:get(~"p1", asobi_zone:get_entities(ZoneAPid), undefined) end,
-                fun(E) -> is_map(E) end,
-                2000
+            InZoneA = ?wait_match(
+                #{}, maps:get(~"p1", asobi_zone:get_entities(ZoneAPid), undefined), 2000
             ),
             ?assertMatch(#{type := ~"player", x := 50, y := 50}, InZoneA),
 
@@ -133,20 +130,16 @@ zone_crossing_rehomes_lua_player_test_() ->
             %% zone (0,0)'s own entity set once it crosses out, driven by the
             %% world's own tick loop (tick_rate => 20 in world_config/1) -
             %% no manually forced tick.
-            LeftZoneA = poll_until(
-                fun() -> maps:is_key(~"p1", asobi_zone:get_entities(ZoneAPid)) end,
-                fun(StillThere) -> StillThere =:= false end,
-                3000
+            LeftZoneA = ?wait_match(
+                false, maps:is_key(~"p1", asobi_zone:get_entities(ZoneAPid)), 3000
             ),
             ?assertEqual(false, LeftZoneA),
 
             %% And it must land in the zone it actually crossed into, with
             %% its live (moved) position - not a stale copy.
             {ok, ZoneBPid} = asobi_zone_manager:get_zone(ZoneManagerPid, {1, 0}),
-            InZoneB = poll_until(
-                fun() -> maps:get(~"p1", asobi_zone:get_entities(ZoneBPid), undefined) end,
-                fun(E) -> is_map(E) end,
-                2000
+            InZoneB = ?wait_match(
+                #{}, maps:get(~"p1", asobi_zone:get_entities(ZoneBPid), undefined), 2000
             ),
             ?assertMatch(#{type := ~"player", x := 120, y := 50}, InZoneB)
         after
@@ -240,15 +233,11 @@ lua_on_zone_loaded_seeds_a_lazy_zone_test_() ->
             WorldPid = child_pid(InstancePid, asobi_world_server),
             ZoneManagerPid = asobi_world_instance:get_child(InstancePid, asobi_zone_manager),
             ok = asobi_world_server:join(WorldPid, ~"p1"),
-            {ok, ZonePid} = poll_until(
-                fun() -> asobi_zone_manager:get_zone(ZoneManagerPid, {1, 1}) end,
-                fun(R) -> R =/= not_loaded end,
-                2000
+            {ok, ZonePid} = ?wait_match(
+                {ok, _}, asobi_zone_manager:get_zone(ZoneManagerPid, {1, 1}), 2000
             ),
-            Marker = poll_until(
-                fun() -> maps:get(~"marker", asobi_zone:get_entities(ZonePid), undefined) end,
-                fun(E) -> is_map(E) end,
-                2000
+            Marker = ?wait_match(
+                #{}, maps:get(~"marker", asobi_zone:get_entities(ZonePid), undefined), 2000
             ),
             ?assertMatch(#{biome := ~"plains"}, Marker),
             ?assertEqual(1, maps:get(cx, Marker)),
@@ -264,17 +253,4 @@ lua_on_zone_loaded_seeds_a_lazy_zone_test_() ->
 child_pid(InstancePid, Id) ->
     case asobi_world_instance:get_child(InstancePid, Id) of
         Pid when is_pid(Pid) -> Pid
-    end.
-
--spec poll_until(fun(() -> T), fun((T) -> boolean()), non_neg_integer()) -> T.
-poll_until(Get, _Done, TimeoutMs) when TimeoutMs =< 0 ->
-    Get();
-poll_until(Get, Done, TimeoutMs) ->
-    Value = Get(),
-    case Done(Value) of
-        true ->
-            Value;
-        false ->
-            timer:sleep(20),
-            poll_until(Get, Done, TimeoutMs - 20)
     end.
