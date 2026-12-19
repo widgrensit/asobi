@@ -1,5 +1,6 @@
 -module(asobi_terrain_integration_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% End-to-end: terrain provider → store → zone subscribe → player receives chunk
 
@@ -49,19 +50,19 @@ terrain_integration_test_() ->
 terrain_store_started() ->
     {ok, InstancePid} = asobi_world_instance:start_link(world_config()),
     unlink(InstancePid),
-    timer:sleep(100),
+    ?wait_until(world_running(InstancePid)),
     WorldPid =
         case asobi_world_instance:get_child(InstancePid, asobi_world_server) of
             WP when is_pid(WP) -> WP
         end,
     ?assertEqual(running, maps:get(status, asobi_world_server:get_info(WorldPid))),
     catch exit(InstancePid, shutdown),
-    timer:sleep(50).
+    ?wait_until(not is_process_alive(InstancePid)).
 
 terrain_chunk_on_subscribe() ->
     {ok, InstancePid} = asobi_world_instance:start_link(world_config()),
     unlink(InstancePid),
-    timer:sleep(100),
+    ?wait_until(world_running(InstancePid)),
     ZMPid = asobi_world_instance:get_child(InstancePid, asobi_zone_manager),
     {ok, ZonePid, _Status} = asobi_zone_manager:ensure_zone(ZMPid, {0, 0}),
     asobi_zone:subscribe(ZonePid, {~"test_player", self()}),
@@ -75,12 +76,12 @@ terrain_chunk_on_subscribe() ->
     ),
     ?assert(HasTerrain),
     catch exit(InstancePid, shutdown),
-    timer:sleep(50).
+    ?wait_until(not is_process_alive(InstancePid)).
 
 terrain_data_correct() ->
     {ok, InstancePid} = asobi_world_instance:start_link(world_config()),
     unlink(InstancePid),
-    timer:sleep(100),
+    ?wait_until(world_running(InstancePid)),
     ZMPid = asobi_world_instance:get_child(InstancePid, asobi_zone_manager),
     {ok, ZonePid, _Status} = asobi_zone_manager:ensure_zone(ZMPid, {1, 2}),
     asobi_zone:subscribe(ZonePid, {~"test_player2", self()}),
@@ -92,7 +93,13 @@ terrain_data_correct() ->
     %% So tile_id = 1 + 2 + 0 + 1 = 4
     ?assert(lists:member({0, 0, 4, 0, 0}, Tiles)),
     catch exit(InstancePid, shutdown),
-    timer:sleep(50).
+    ?wait_until(not is_process_alive(InstancePid)).
+
+world_running(InstancePid) ->
+    case asobi_world_instance:get_child(InstancePid, asobi_world_server) of
+        Pid when is_pid(Pid) -> maps:get(status, asobi_world_server:get_info(Pid)) =:= running;
+        undefined -> false
+    end.
 
 collect_messages(Timeout) ->
     collect_messages(Timeout, []).

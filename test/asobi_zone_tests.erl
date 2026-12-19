@@ -1,5 +1,6 @@
 -module(asobi_zone_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -define(GAME, asobi_test_world_game).
 
@@ -130,10 +131,8 @@ starts_empty() ->
 add_remove_entities() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, <<"e1">>, #{x => 10, y => 20}),
-    timer:sleep(10),
     ?assertEqual(#{<<"e1">> => #{x => 10, y => 20}}, asobi_zone:get_entities(Pid)),
     asobi_zone:remove_entity(Pid, <<"e1">>),
-    timer:sleep(10),
     ?assertEqual(#{}, asobi_zone:get_entities(Pid)),
     gen_server:stop(Pid).
 
@@ -144,7 +143,6 @@ spawn_entity_known_template() ->
         }
     }),
     asobi_zone:spawn_entity(Pid, ~"cube", {10, 20}),
-    timer:sleep(10),
     Entities = asobi_zone:get_entities(Pid),
     ?assertEqual(1, map_size(Entities)),
     [Entity] = maps:values(Entities),
@@ -164,7 +162,6 @@ spawn_entity_unknown_template_observable() ->
     Pid = start_zone(#{spawn_templates => #{}}),
     try
         asobi_zone:spawn_entity(Pid, ~"nonexistent", {10, 20}),
-        timer:sleep(10),
         ?assertEqual(#{}, asobi_zone:get_entities(Pid)),
         receive
             {ev, #{kind := unknown_spawn_template, details := D}} ->
@@ -228,10 +225,8 @@ spawn_entity_multibyte_template_id_stays_utf8() ->
 subscribe_unsubscribe() ->
     Pid = start_zone(),
     asobi_zone:subscribe(Pid, {<<"p1">>, self()}),
-    timer:sleep(10),
     ?assertEqual(1, asobi_zone:get_subscriber_count(Pid)),
     asobi_zone:unsubscribe(Pid, <<"p1">>),
-    timer:sleep(10),
     ?assertEqual(0, asobi_zone:get_subscriber_count(Pid)),
     gen_server:stop(Pid).
 
@@ -241,7 +236,7 @@ world_ack_returns_seq() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
     asobi_zone:add_entity(Pid, ~"p1", #{x => 0, y => 0, type => ~"player"}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"move", ~"x" => 5, ~"y" => 5}, 412),
     asobi_zone:tick(Pid, 1),
@@ -253,7 +248,7 @@ world_ack_returns_seq() ->
 world_ack_advances_on_reject() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"move", ~"x" => 1, ~"y" => 1}, 7),
     asobi_zone:tick(Pid, 1),
@@ -265,7 +260,7 @@ world_ack_absent_without_seq() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
     asobi_zone:add_entity(Pid, ~"p1", #{x => 0, y => 0, type => ~"player"}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"move", ~"x" => 3, ~"y" => 3}),
     asobi_zone:tick(Pid, 1),
@@ -276,7 +271,7 @@ world_ack_absent_without_seq() ->
 world_ack_keeps_highest_seq() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{}, 5),
     asobi_zone:player_input(Pid, ~"p1", #{}, 3),
@@ -293,7 +288,7 @@ world_ack_keeps_highest_seq() ->
 world_ack_uses_reported_consumed_seq() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(
         Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 42}, 100
@@ -309,7 +304,7 @@ world_ack_uses_reported_consumed_seq() ->
 world_ack_reported_seq_above_stamp() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 9}, 5),
     asobi_zone:tick(Pid, 1),
@@ -321,7 +316,7 @@ world_ack_reported_seq_above_stamp() ->
 world_ack_report_beats_a_later_stamp() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 12}, 40),
     asobi_zone:player_input(Pid, ~"p1", #{}, 30),
@@ -335,7 +330,7 @@ world_ack_report_beats_a_later_stamp() ->
 world_ack_reported_seq_never_regresses() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 50}, 50),
     asobi_zone:tick(Pid, 1),
@@ -354,7 +349,7 @@ world_ack_reported_seq_never_regresses() ->
 world_ack_report_beats_an_earlier_stamp() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{}, 30),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 12}, 40),
@@ -367,7 +362,7 @@ world_ack_report_beats_an_earlier_stamp() ->
 world_ack_newest_report_wins() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 40}, 100),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 12}, 101),
@@ -381,7 +376,7 @@ world_ack_newest_report_wins() ->
 world_ack_error_stamp_does_not_beat_a_report() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => 12}, 40),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"invalid"}, 50),
@@ -395,7 +390,7 @@ world_ack_error_stamp_does_not_beat_a_report() ->
 world_ack_garbage_seq_does_not_kill_the_zone() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{}, off_the_wire(~"garbage")),
     asobi_zone:player_input(Pid, ~"p1", #{}, off_the_wire({tuple, 1})),
@@ -414,7 +409,7 @@ world_ack_garbage_seq_does_not_kill_the_zone() ->
 world_ack_reported_seq_is_bounded() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     Huge = 16#1FFFFFFFFFFFFF + 1,
     asobi_zone:player_input(
@@ -437,7 +432,7 @@ world_ack_reported_seq_is_bounded() ->
 world_ack_invalid_reported_seq_falls_back() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(
         Pid, ~"p1", #{~"action" => ~"consume", ~"consumed" => ~"nope"}, 7
@@ -457,7 +452,7 @@ world_ack_is_per_connection() ->
     asobi_zone:subscribe(Pid, {~"p1", self()}),
     asobi_zone:subscribe(Pid, {~"p2", P2}),
     asobi_zone:add_entity(Pid, ~"p1", #{x => 0, y => 0, type => ~"player"}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"move", ~"x" => 2, ~"y" => 2}, 99),
     asobi_zone:tick(Pid, 1),
@@ -487,7 +482,7 @@ world_ack_rearms_in_the_zone_left_behind() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
     asobi_zone:add_entity(Pid, ~"p1", #{x => 0, y => 0, type => ~"player"}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{~"action" => ~"move", ~"x" => 5, ~"y" => 5}, 412),
     asobi_zone:tick(Pid, 1),
@@ -508,7 +503,7 @@ world_ack_rearms_in_the_zone_left_behind() ->
 world_ack_ignores_negative_seq() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{}, -5),
     asobi_zone:tick(Pid, 1),
@@ -519,7 +514,7 @@ world_ack_ignores_negative_seq() ->
 world_ack_survives_non_integer_seq() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
     asobi_zone:player_input(Pid, ~"p1", #{}, off_the_wire(~"not-a-seq")),
     asobi_zone:tick(Pid, 1),
@@ -544,14 +539,12 @@ recv_ack() ->
 resync_sends_keyframe() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 1, y => 1, type => ~"player"}),
-    timer:sleep(10),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
     %% One broadcast so the zone has a non-zero frame_seq and a real baseline,
     %% which is what makes the assertion below distinguishable from the join
     %% keyframe's frame_seq of 0.
     asobi_zone:tick(Pid, 1),
-    timer:sleep(20),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
 
     asobi_zone:resync(Pid, ~"p1"),
@@ -572,7 +565,7 @@ resync_sends_keyframe() ->
 resync_unsubscribed_sends_nothing() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 1, y => 1, type => ~"player"}),
-    timer:sleep(10),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
 
     asobi_zone:resync(Pid, ~"never_subscribed"),
@@ -589,11 +582,9 @@ unsubscribe_sends_removals_for_entities() ->
     Pid = start_zone(#{broadcast_interval => 1}),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 1, y => 1, type => ~"player"}),
     asobi_zone:add_entity(Pid, ~"e2", #{x => 2, y => 2, type => ~"npc"}),
-    timer:sleep(10),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
-    timer:sleep(20),
+    ok = asobi_zone:sync(Pid),
     flush_messages(),
 
     asobi_zone:unsubscribe(Pid, ~"p1"),
@@ -606,7 +597,6 @@ unsubscribe_sends_removals_for_entities() ->
         lists:sort([~"e1", ~"e2"]),
         lists:sort([Id || #{~"op" := ~"r", ~"id" := Id} <- Removals])
     ),
-    timer:sleep(10),
     ?assertEqual(0, asobi_zone:get_subscriber_count(Pid)),
     gen_server:stop(Pid).
 
@@ -615,7 +605,6 @@ unsubscribe_sends_removals_for_entities() ->
 unsubscribe_unknown_player_is_noop() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 1, y => 1, type => ~"player"}),
-    timer:sleep(10),
     asobi_zone:unsubscribe(Pid, ~"nobody"),
     ?assertEqual(
         timeout,
@@ -634,15 +623,12 @@ unsubscribe_unknown_player_is_noop() ->
 resubscribe_same_pid_is_idempotent() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 1, y => 1, type => ~"player"}),
-    timer:sleep(10),
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
     #{subscribers := #{~"p1" := {_, Ref0}}} = sys:get_state(Pid),
     {monitored_by, Before} = process_info(self(), monitored_by),
     flush_messages(),
 
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
     #{subscribers := #{~"p1" := {SamePid, Ref1}}} = sys:get_state(Pid),
     ?assertEqual(self(), SamePid),
     %% The original monitor ref is retained - a fresh monitor/2 call would
@@ -667,18 +653,15 @@ resubscribe_same_pid_is_idempotent() ->
 resubscribe_new_pid_replaces_and_demonitors_old() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, ~"e1", #{x => 1, y => 1, type => ~"player"}),
-    timer:sleep(10),
     Old = spawn(fun() ->
         receive
             stop -> ok
         end
     end),
     asobi_zone:subscribe(Pid, {~"p1", Old}),
-    timer:sleep(10),
     #{subscribers := #{~"p1" := {Old, OldRef}}} = sys:get_state(Pid),
 
     asobi_zone:subscribe(Pid, {~"p1", self()}),
-    timer:sleep(10),
     #{subscribers := #{~"p1" := {NewPid, NewRef}}} = sys:get_state(Pid),
     ?assertEqual(self(), NewPid),
     ?assertNotEqual(OldRef, NewRef),
@@ -701,9 +684,7 @@ resubscribe_new_pid_replaces_and_demonitors_old() ->
 tick_broadcasts() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, <<"e1">>, #{x => 0, y => 0, type => ~"player"}),
-    timer:sleep(10),
     asobi_zone:subscribe(Pid, {<<"p1">>, self()}),
-    timer:sleep(10),
     %% Subscribe sends a keyframe built from the shared broadcast baseline. e1 was
     %% added but never broadcast, so it is NOT in the keyframe - it arrives as an
     %% op:"a" in the first delta instead. Snapshotting `entities` here is what
@@ -745,7 +726,6 @@ inputs_apply_in_arrival_order() ->
     %% input wins instead.
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, <<"p1">>, #{x => 0, y => 0, type => ~"player"}),
-    timer:sleep(10),
     [
         asobi_zone:player_input(Pid, <<"p1">>, #{
             ~"action" => ~"move", ~"x" => X, ~"y" => 100
@@ -753,7 +733,6 @@ inputs_apply_in_arrival_order() ->
      || X <- [10, 20, 30, 40, 50]
     ],
     asobi_zone:tick(Pid, 1),
-    timer:sleep(20),
     Entities = asobi_zone:get_entities(Pid),
     ?assertMatch(#{x := 50, y := 100}, maps:get(<<"p1">>, Entities)),
     gen_server:stop(Pid).
@@ -761,7 +740,6 @@ inputs_apply_in_arrival_order() ->
 tick_no_changes() ->
     Pid = start_zone(),
     asobi_zone:subscribe(Pid, {<<"p1">>, self()}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
     receive
         {asobi_message, {zone_delta, 1, _}} ->
@@ -775,7 +753,6 @@ tick_no_changes() ->
 
 tick_acks() ->
     Pid = start_zone(),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
     receive
         {'$gen_cast', {tick_done, Pid, 1}} ->
@@ -793,10 +770,9 @@ subscriber_down_cleanup() ->
         end
     end),
     asobi_zone:subscribe(Pid, {<<"p1">>, SubPid}),
-    timer:sleep(10),
     ?assertEqual(1, asobi_zone:get_subscriber_count(Pid)),
     exit(SubPid, kill),
-    timer:sleep(50),
+    ?wait_until(asobi_zone:get_subscriber_count(Pid) =:= 0),
     ?assertEqual(0, asobi_zone:get_subscriber_count(Pid)),
     gen_server:stop(Pid).
 
@@ -805,9 +781,8 @@ tick_touches_zone_manager() ->
     Pid = start_zone(#{zone_manager_pid => ZMPid}),
     asobi_zone:subscribe(Pid, {<<"p1">>, self()}),
     flush_messages(),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
-    timer:sleep(50),
+    ?wait_until(touches(ZMPid) =/= []),
     ZMPid ! {get_touches, self()},
     receive
         {touches, Touches} ->
@@ -822,7 +797,7 @@ tick_touches_zone_manager() ->
 tick_hibernates_when_empty() ->
     Pid = start_zone(),
     asobi_zone:tick(Pid, 1),
-    timer:sleep(50),
+    ?wait_until(hibernating(Pid)),
     {current_function, {Mod, Fun, _}} = erlang:process_info(Pid, current_function),
     HibernateStr = atom_to_list(Fun),
     ?assert(
@@ -834,7 +809,6 @@ tick_hibernates_when_empty() ->
 tick_no_hibernate_with_npcs() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, <<"npc1">>, #{type => ~"npc", x => 0, y => 0}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
     timer:sleep(50),
     {current_function, CF} = erlang:process_info(Pid, current_function),
@@ -860,14 +834,11 @@ spawn_templates_hint_updates_live_zone() ->
     try
         %% Before the hint has run: the template is genuinely unknown.
         asobi_zone:spawn_entity(Pid, ~"goblin", {5, 5}),
-        timer:sleep(10),
         ?assertEqual(#{}, asobi_zone:get_entities(Pid)),
         %% A tick applies the hint's {changed, _} result to the live spawner.
         asobi_zone:tick(Pid, 1),
-        timer:sleep(10),
         %% The same template_id that failed above now spawns.
         asobi_zone:spawn_entity(Pid, ~"goblin", {5, 5}),
-        timer:sleep(10),
         Entities = asobi_zone:get_entities(Pid),
         ?assertEqual(1, map_size(Entities)),
         [Entity] = maps:values(Entities),
@@ -890,12 +861,11 @@ spawn_templates_hint_malformed_return_is_observable() ->
     meck:expect(?GAME, spawn_templates_hint, fun(_ZoneState) -> not_a_valid_hint_return end),
     try
         asobi_zone:tick(Pid, 1),
-        timer:sleep(10),
+        ok = asobi_zone:sync(Pid),
         ?assert(is_process_alive(Pid)),
         %% The existing template survives untouched - the malformed return
         %% must not have reached asobi_zone_spawner:set_templates/2.
         asobi_zone:spawn_entity(Pid, ~"cube", {1, 1}),
-        timer:sleep(10),
         ?assertEqual(1, map_size(asobi_zone:get_entities(Pid)))
     after
         meck:unload(?GAME),
@@ -956,9 +926,7 @@ npc_within_margin_does_not_transfer() ->
     }),
     %% x=215 is past the raw edge (200) but within the 30-unit margin (230).
     asobi_zone:add_entity(Pid, ~"npc1", #{type => ~"npc", x => 215.0, y => 0.0}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
-    timer:sleep(20),
     ?assert(maps:is_key(~"npc1", asobi_zone:get_entities(Pid))),
     gen_server:stop(Pid).
 
@@ -973,9 +941,8 @@ npc_past_margin_transfers() ->
     TargetPid = start_zone(Config#{coords => {1, 0}}),
     %% x=245 clears the 30-unit margin past the raw edge (200 + 30 = 230).
     asobi_zone:add_entity(Pid, ~"npc1", #{type => ~"npc", x => 245.0, y => 0.0}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
-    timer:sleep(20),
+    ?wait_until(maps:is_key(~"npc1", asobi_zone:get_entities(TargetPid))),
     ?assertNot(maps:is_key(~"npc1", asobi_zone:get_entities(Pid))),
     ?assert(maps:is_key(~"npc1", asobi_zone:get_entities(TargetPid))),
     gen_server:stop(Pid),
@@ -1002,9 +969,7 @@ npc_transfer_unavailable_zone_keeps_entity() ->
         %% x=245 clears the margin; no zone is loaded at {1,0} in this world
         %% and this zone has no zone manager to create one.
         asobi_zone:add_entity(Pid, ~"npc1", #{type => ~"npc", x => 245.0, y => 0.0}),
-        timer:sleep(10),
         asobi_zone:tick(Pid, 1),
-        timer:sleep(20),
         Npc = maps:get(~"npc1", asobi_zone:get_entities(Pid)),
         ?assert(maps:get(x, Npc) < ?NPC_MARGIN_ZONE_SIZE),
         receive
@@ -1032,9 +997,7 @@ npc_transfer_zone_manager_error_keeps_entity() ->
     }),
     try
         asobi_zone:add_entity(Pid, ~"npc1", #{type => ~"npc", x => 245.0, y => 0.0}),
-        timer:sleep(10),
         asobi_zone:tick(Pid, 1),
-        timer:sleep(20),
         Npc = maps:get(~"npc1", asobi_zone:get_entities(Pid)),
         ?assert(maps:get(x, Npc) < ?NPC_MARGIN_ZONE_SIZE)
     after
@@ -1060,14 +1023,12 @@ npc_transfer_creates_unloaded_target_zone() ->
     flush_messages(),
     try
         asobi_zone:add_entity(Pid, ~"npc1", #{type => ~"npc", x => 245.0, y => 0.0}),
-        timer:sleep(10),
         asobi_zone:tick(Pid, 1),
-        timer:sleep(50),
         ?assertNot(maps:is_key(~"npc1", asobi_zone:get_entities(Pid))),
         receive
             {'$gen_cast', {zone_created, Coords, TargetPid}} ->
                 ?assertEqual({1, 0}, Coords),
-                ?assert(maps:is_key(~"npc1", asobi_zone:get_entities(TargetPid))),
+                ?wait_until(maps:is_key(~"npc1", asobi_zone:get_entities(TargetPid))),
                 gen_server:stop(TargetPid)
         after 1000 -> ?assert(false, timeout_waiting_for_zone_created)
         end
@@ -1090,9 +1051,8 @@ binary_keyed_npc_past_margin_transfers() ->
     Pid = start_zone(Config#{coords => {0, 0}}),
     TargetPid = start_zone(Config#{coords => {1, 0}}),
     asobi_zone:add_entity(Pid, ~"npc1", #{~"type" => ~"npc", ~"x" => 245.0, ~"y" => 0.0}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
-    timer:sleep(20),
+    ?wait_until(maps:is_key(~"npc1", asobi_zone:get_entities(TargetPid))),
     ?assertNot(maps:is_key(~"npc1", asobi_zone:get_entities(Pid))),
     ?assert(maps:is_key(~"npc1", asobi_zone:get_entities(TargetPid))),
     gen_server:stop(Pid),
@@ -1103,7 +1063,6 @@ binary_keyed_npc_past_margin_transfers() ->
 tick_no_hibernate_with_binary_keyed_npcs() ->
     Pid = start_zone(),
     asobi_zone:add_entity(Pid, ~"npc1", #{~"type" => ~"npc", ~"x" => 0, ~"y" => 0}),
-    timer:sleep(10),
     asobi_zone:tick(Pid, 1),
     timer:sleep(50),
     {current_function, CF} = erlang:process_info(Pid, current_function),
@@ -1136,10 +1095,10 @@ reap_declines_when_occupied() ->
     ZMPid = start_mock_zone_manager(),
     Pid = start_zone(#{zone_manager_pid => ZMPid}),
     asobi_zone:add_entity(Pid, <<"p1">>, #{type => ~"player", x => 0, y => 0}),
-    timer:sleep(10),
     asobi_zone:reap(Pid),
-    timer:sleep(20),
+    ok = asobi_zone:sync(Pid),
     ?assert(is_process_alive(Pid)),
+    ?wait_until(touches(ZMPid) =/= []),
     ZMPid ! {get_touches, self()},
     receive
         {touches, Touches} ->
@@ -1198,6 +1157,17 @@ mock_zm_ensure(Coords, Opts) ->
         Reply ->
             Reply
     end.
+
+touches(ZMPid) ->
+    ZMPid ! {get_touches, self()},
+    receive
+        {touches, Touches} -> Touches
+    after 1000 -> error(timeout_waiting_for_touches)
+    end.
+
+hibernating(Pid) ->
+    {current_function, {_, Fun, _}} = erlang:process_info(Pid, current_function),
+    string:find(atom_to_list(Fun), "hibernate") =/= nomatch.
 
 flush_messages() ->
     receive

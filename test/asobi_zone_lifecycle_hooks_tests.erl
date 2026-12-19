@@ -1,5 +1,6 @@
 -module(asobi_zone_lifecycle_hooks_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 %% widgrensit/asobi#574: on_zone_loaded/2 and on_zone_unloaded/2 were declared,
 %% bridged and documented, and never dispatched. These drive a real lazy zone
@@ -41,7 +42,7 @@ start_world(Overrides) ->
     Config = maps:merge(?BASE_CONFIG, Overrides),
     {ok, InstancePid} = asobi_world_instance:start_link(Config),
     unlink(InstancePid),
-    timer:sleep(50),
+    ?wait_until(world_running(InstancePid)),
     #{
         instance_pid => InstancePid,
         world_pid => asobi_world_instance:get_child(InstancePid, asobi_world_server),
@@ -50,10 +51,16 @@ start_world(Overrides) ->
 
 stop_world(#{instance_pid := InstancePid}) ->
     exit(InstancePid, shutdown),
-    timer:sleep(20),
+    ?wait_until(not is_process_alive(InstancePid)),
     unregister_probe(),
     flush(),
     ok.
+
+world_running(InstancePid) ->
+    case asobi_world_instance:get_child(InstancePid, asobi_world_server) of
+        Pid when is_pid(Pid) -> maps:get(status, asobi_world_server:get_info(Pid)) =:= running;
+        undefined -> false
+    end.
 
 unregister_probe() ->
     case whereis(?PROBE) of

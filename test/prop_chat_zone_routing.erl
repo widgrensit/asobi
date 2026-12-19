@@ -152,8 +152,6 @@ step({leave, P}, ChatState, _Listeners, _WorldId, #{positions := Positions} = S)
     end.
 
 check(WorldId, Listeners, #{positions := Positions}) ->
-    %% Allow casts (subscribe/unsubscribe are casts to channels) to settle.
-    timer:sleep(15),
     Players = player_id_universe(),
     lists:all(
         fun(P) ->
