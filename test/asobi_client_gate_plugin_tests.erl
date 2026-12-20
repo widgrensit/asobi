@@ -33,11 +33,11 @@ setup() ->
     application:unset_env(asobi, client_gate),
     application:unset_env(asobi, client_gate_on_error),
     application:unset_env(asobi, client_gate_timeout),
-    asobi_mock:new(fake_gate, [non_strict, no_link]),
+    stunt:new(fake_gate, [non_strict, no_link]),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(fake_gate),
+    stunt:unload(fake_gate),
     application:unset_env(asobi, client_gate),
     application:unset_env(asobi, client_gate_on_error),
     application:unset_env(asobi, client_gate_timeout),
@@ -132,5 +132,5 @@ token_defaults_on_non_map_or_non_binary() ->
     ?assertEqual(~"", asobi_client_gate_plugin:token(#{})).
 
 set_gate(Fun) ->
-    asobi_mock:expect(fake_gate, verify, Fun),
+    stunt:expect(fake_gate, verify, Fun),
     application:set_env(asobi, client_gate, fake_gate).

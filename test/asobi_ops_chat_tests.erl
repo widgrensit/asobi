@@ -84,8 +84,8 @@ channels_test_() ->
     ]}.
 
 setup_channels() ->
-    asobi_mock:new(asobi_chat_channel, [passthrough]),
-    asobi_mock:expect(asobi_chat_channel, channels, fun() ->
+    stunt:new(asobi_chat_channel, [passthrough]),
+    stunt:expect(asobi_chat_channel, channels, fun() ->
         [
             #{channel_id => ~"Lobby", members => 2},
             #{channel_id => ~"arena", members => 9},
@@ -95,7 +95,7 @@ setup_channels() ->
     ok.
 
 cleanup_channels(_) ->
-    catch asobi_mock:unload(asobi_chat_channel),
+    catch stunt:unload(asobi_chat_channel),
     ok.
 
 channels_are_busiest_first() ->

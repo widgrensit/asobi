@@ -22,18 +22,18 @@ body_cap_test_() ->
     ]}.
 
 setup() ->
-    asobi_mock:new(cowboy_req, [no_link, passthrough]),
-    asobi_mock:expect(cowboy_req, reply, fun(Status, _Hdrs, Body, Req) ->
+    stunt:new(cowboy_req, [no_link, passthrough]),
+    stunt:expect(cowboy_req, reply, fun(Status, _Hdrs, Body, Req) ->
         Req#{reply_status => Status, reply_body => Body}
     end),
     ok.
 
 teardown(_) ->
-    asobi_mock:unload(cowboy_req),
+    stunt:unload(cowboy_req),
     ok.
 
 no_body_passes() ->
-    asobi_mock:expect(cowboy_req, has_body, fun(_) -> false end),
+    stunt:expect(cowboy_req, has_body, fun(_) -> false end),
     Req = fake_req(#{method => ~"GET"}),
     ?assertMatch(
         {ok, _, undefined},
@@ -41,8 +41,8 @@ no_body_passes() ->
     ).
 
 small_body_passes() ->
-    asobi_mock:expect(cowboy_req, has_body, fun(_) -> true end),
-    asobi_mock:expect(cowboy_req, body_length, fun(_) -> 1024 end),
+    stunt:expect(cowboy_req, has_body, fun(_) -> true end),
+    stunt:expect(cowboy_req, body_length, fun(_) -> 1024 end),
     Req = fake_req(#{method => ~"POST"}),
     ?assertMatch(
         {ok, _, undefined},
@@ -50,8 +50,8 @@ small_body_passes() ->
     ).
 
 oversized_body_rejected_413() ->
-    asobi_mock:expect(cowboy_req, has_body, fun(_) -> true end),
-    asobi_mock:expect(cowboy_req, body_length, fun(_) -> 2 * 1048576 end),
+    stunt:expect(cowboy_req, has_body, fun(_) -> true end),
+    stunt:expect(cowboy_req, body_length, fun(_) -> 2 * 1048576 end),
     Req = fake_req(#{method => ~"POST"}),
     {stop, ReplyReq, undefined} = asobi_body_cap_plugin:pre_request(
         Req, #{}, #{max_body => 1048576}, undefined
@@ -63,8 +63,8 @@ oversized_body_rejected_413() ->
     ).
 
 chunked_without_length_rejected_411() ->
-    asobi_mock:expect(cowboy_req, has_body, fun(_) -> true end),
-    asobi_mock:expect(cowboy_req, body_length, fun(_) -> undefined end),
+    stunt:expect(cowboy_req, has_body, fun(_) -> true end),
+    stunt:expect(cowboy_req, body_length, fun(_) -> undefined end),
     Req = fake_req(#{method => ~"POST"}),
     {stop, ReplyReq, undefined} = asobi_body_cap_plugin:pre_request(
         Req, #{}, #{require_content_length => true}, undefined
@@ -81,8 +81,8 @@ reply_body(#{reply_body := Body}) ->
     json:decode(iolist_to_binary(Body)).
 
 chunked_allowed_when_opt_off() ->
-    asobi_mock:expect(cowboy_req, has_body, fun(_) -> true end),
-    asobi_mock:expect(cowboy_req, body_length, fun(_) -> undefined end),
+    stunt:expect(cowboy_req, has_body, fun(_) -> true end),
+    stunt:expect(cowboy_req, body_length, fun(_) -> undefined end),
     Req = fake_req(#{method => ~"POST"}),
     ?assertMatch(
         {ok, _, undefined},

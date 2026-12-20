@@ -174,11 +174,11 @@ mocked() ->
     [Module || {Module, _} <- mocks()].
 
 mock() ->
-    _ = [asobi_mock:new(Module, [no_link | Options]) || {Module, Options} <- mocks()],
+    _ = [stunt:new(Module, [no_link | Options]) || {Module, Options} <- mocks()],
     ok.
 
 unmock(_) ->
-    asobi_mock:unload(mocked()).
+    stunt:unload(mocked()).
 
 setup() ->
     %% Created here rather than in the test body: an ETS table dies with the
@@ -189,56 +189,56 @@ setup() ->
         undefined -> persistent_term:put({?MODULE, border_tab}, asobi_zone_border:new());
         Tab when is_reference(Tab); is_atom(Tab) -> ets:delete_all_objects(Tab)
     end,
-    asobi_mock:reset(mocked()),
-    asobi_mock:expect(asobi_id, generate, fun() -> ~"test-uuid-v7" end),
-    asobi_mock:expect(asobi_match_server, broadcast_event, fun(_, _, _) -> ok end),
-    asobi_mock:expect(asobi_match_server, set_joinable, fun(_, _) -> ok end),
-    asobi_mock:expect(asobi_bot_spawner, add_bot, fun(_, _) -> ok end),
-    asobi_mock:expect(asobi_bot_spawner, remove_bot, fun(_, _) -> ok end),
-    asobi_mock:expect(asobi_presence, send, fun(_, _) -> ok end),
-    asobi_mock:expect(asobi_economy, grant, fun(_, _, _, _) ->
+    stunt:reset(mocked()),
+    stunt:expect(asobi_id, generate, fun() -> ~"test-uuid-v7" end),
+    stunt:expect(asobi_match_server, broadcast_event, fun(_, _, _) -> ok end),
+    stunt:expect(asobi_match_server, set_joinable, fun(_, _) -> ok end),
+    stunt:expect(asobi_bot_spawner, add_bot, fun(_, _) -> ok end),
+    stunt:expect(asobi_bot_spawner, remove_bot, fun(_, _) -> ok end),
+    stunt:expect(asobi_presence, send, fun(_, _) -> ok end),
+    stunt:expect(asobi_economy, grant, fun(_, _, _, _) ->
         {ok, #{~"currency" => ~"gold", ~"balance" => 500}}
     end),
-    asobi_mock:expect(asobi_economy, debit, fun(_, _, _, _) ->
+    stunt:expect(asobi_economy, debit, fun(_, _, _, _) ->
         {ok, #{~"currency" => ~"gold", ~"balance" => 450}}
     end),
-    asobi_mock:expect(asobi_economy, get_wallets, fun(_) ->
+    stunt:expect(asobi_economy, get_wallets, fun(_) ->
         {ok, [#{currency => ~"gold", balance => 500}]}
     end),
-    asobi_mock:expect(asobi_economy, purchase, fun(_, _) ->
+    stunt:expect(asobi_economy, purchase, fun(_, _) ->
         {ok, #{~"item" => ~"sword"}}
     end),
-    asobi_mock:expect(asobi_leaderboard_server, submit, fun(_, _, _) -> ok end),
-    asobi_mock:expect(asobi_leaderboard_server, top, fun(_, _) ->
+    stunt:expect(asobi_leaderboard_server, submit, fun(_, _, _) -> ok end),
+    stunt:expect(asobi_leaderboard_server, top, fun(_, _) ->
         [{~"p1", 100, 1}, {~"p2", 80, 2}]
     end),
-    asobi_mock:expect(asobi_leaderboard_server, rank, fun(_, _) -> {ok, 3} end),
-    asobi_mock:expect(asobi_leaderboard_server, around, fun(_, _, _) ->
+    stunt:expect(asobi_leaderboard_server, rank, fun(_, _) -> {ok, 3} end),
+    stunt:expect(asobi_leaderboard_server, around, fun(_, _, _) ->
         [{~"p1", 100, 1}]
     end),
-    asobi_mock:expect(asobi_notify, send, fun(_, _, _, _) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_notify, send_many, fun(Ids, _, _, _) -> {ok, Ids, []} end),
-    asobi_mock:expect(asobi_repo, all, fun(_) -> {ok, []} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_) -> {ok, #{value => #{}}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_, _) -> {ok, #{value => #{}}} end),
-    asobi_mock:expect(asobi_repo, update, fun(_) -> {ok, #{value => #{}}} end),
-    asobi_mock:expect(asobi_chat_channel, send_message, fun(_, _, _) -> ok end),
-    asobi_mock:expect(asobi_zone, spawn_entity, fun(_, _, _) -> ok end),
-    asobi_mock:expect(asobi_zone, spawn_entity, fun(_, _, _, _) -> ok end),
-    asobi_mock:expect(asobi_zone, despawn_entity, fun(_, _) -> ok end),
-    asobi_mock:expect(asobi_zone, park, fun(_) -> ok end),
-    asobi_mock:expect(asobi_zone, query_radius, fun(_, _, _) ->
+    stunt:expect(asobi_notify, send, fun(_, _, _, _) -> {ok, #{}} end),
+    stunt:expect(asobi_notify, send_many, fun(Ids, _, _, _) -> {ok, Ids, []} end),
+    stunt:expect(asobi_repo, all, fun(_) -> {ok, []} end),
+    stunt:expect(asobi_repo, insert, fun(_) -> {ok, #{value => #{}}} end),
+    stunt:expect(asobi_repo, insert, fun(_, _) -> {ok, #{value => #{}}} end),
+    stunt:expect(asobi_repo, update, fun(_) -> {ok, #{value => #{}}} end),
+    stunt:expect(asobi_chat_channel, send_message, fun(_, _, _) -> ok end),
+    stunt:expect(asobi_zone, spawn_entity, fun(_, _, _) -> ok end),
+    stunt:expect(asobi_zone, spawn_entity, fun(_, _, _, _) -> ok end),
+    stunt:expect(asobi_zone, despawn_entity, fun(_, _) -> ok end),
+    stunt:expect(asobi_zone, park, fun(_) -> ok end),
+    stunt:expect(asobi_zone, query_radius, fun(_, _, _) ->
         [{~"e1", {5.0, 5.0}}, {~"e2", {3.0, 4.0}}]
     end),
-    asobi_mock:expect(asobi_zone, query_rect, fun(_, _, _) ->
+    stunt:expect(asobi_zone, query_rect, fun(_, _, _) ->
         [{~"e1", {5.0, 5.0}}]
     end),
-    asobi_mock:expect(asobi_zone, whereis_zone, fun(_, Coords) -> {ok, spawn_zone_stub(Coords)} end),
-    asobi_mock:expect(asobi_zone, apply_effect, fun(_, _, _) -> ok end),
-    asobi_mock:expect(asobi_terrain_store, get_chunk, fun(_, _) ->
+    stunt:expect(asobi_zone, whereis_zone, fun(_, Coords) -> {ok, spawn_zone_stub(Coords)} end),
+    stunt:expect(asobi_zone, apply_effect, fun(_, _, _) -> ok end),
+    stunt:expect(asobi_terrain_store, get_chunk, fun(_, _) ->
         {ok, #{~"tiles" => [1, 2, 3]}}
     end),
-    asobi_mock:expect(asobi_terrain_store, preload_chunks, fun(_, _) -> ok end),
+    stunt:expect(asobi_terrain_store, preload_chunks, fun(_, _) -> ok end),
     ok.
 
 %% --- Test cases ---
@@ -254,7 +254,7 @@ game_broadcast() ->
     {ok, [true | _], _} = eval(Code, St),
     %% broadcast uses the live match_pid (self() in the test fixture),
     %% not the match_id binary.
-    ?assert(asobi_mock:called(asobi_match_server, broadcast_event, [self(), ~"hello", '_'])).
+    ?assert(stunt:called(asobi_match_server, broadcast_event, [self(), ~"hello", '_'])).
 
 %% asobi_lua#125: #303 rejects out-of-shape broadcast event names at the
 %% socket boundary, so the script author must hear about it here rather than
@@ -264,7 +264,7 @@ game_broadcast_name_charset_ok() ->
     Code = "return game.broadcast('round_2-start', { msg = 'world' })",
     {ok, [true | _], _} = eval(Code, St),
     ?assert(
-        asobi_mock:called(asobi_match_server, broadcast_event, [self(), ~"round_2-start", '_'])
+        stunt:called(asobi_match_server, broadcast_event, [self(), ~"round_2-start", '_'])
     ).
 
 game_broadcast_reserved_name() ->
@@ -296,28 +296,28 @@ assert_broadcast_rejected(Code) ->
     St = install_api(),
     {ok, [Error | _], _} = eval(Code, St),
     ?assert(is_binary(Error)),
-    ?assertNot(asobi_mock:called(asobi_match_server, broadcast_event, '_')).
+    ?assertNot(stunt:called(asobi_match_server, broadcast_event, '_')).
 
 game_match_set_joinable() ->
     St = install_api(),
     {ok, [true | _], _} = eval("return game.match.set_joinable(false)", St),
-    ?assert(asobi_mock:called(asobi_match_server, set_joinable, [self(), false])).
+    ?assert(stunt:called(asobi_match_server, set_joinable, [self(), false])).
 
 game_match_set_joinable_true() ->
     St = install_api(),
     {ok, [true | _], _} = eval("return game.match.set_joinable(true)", St),
-    ?assert(asobi_mock:called(asobi_match_server, set_joinable, [self(), true])).
+    ?assert(stunt:called(asobi_match_server, set_joinable, [self(), true])).
 
 game_match_set_joinable_bad_arg() ->
     St = install_api(),
     {ok, [Error | _], _} = eval("return game.match.set_joinable('yes').error", St),
     ?assert(is_binary(Error)),
-    ?assertNot(asobi_mock:called(asobi_match_server, set_joinable, '_')).
+    ?assertNot(stunt:called(asobi_match_server, set_joinable, '_')).
 
 game_bots_add() ->
     St = install_api(),
     {ok, [true | _], _} = eval("return game.bots.add('Spark')", St),
-    ?assert(asobi_mock:called(asobi_bot_spawner, add_bot, [self(), ~"Spark"])).
+    ?assert(stunt:called(asobi_bot_spawner, add_bot, [self(), ~"Spark"])).
 
 %% Bounded at the call site so the author sees the problem, rather than
 %% discovering a bot named with a space in the roster later.
@@ -325,12 +325,12 @@ game_bots_add_bad_name() ->
     St = install_api(),
     {ok, [Error | _], _} = eval("return game.bots.add('has space').error", St),
     ?assert(is_binary(Error)),
-    ?assertNot(asobi_mock:called(asobi_bot_spawner, add_bot, '_')).
+    ?assertNot(stunt:called(asobi_bot_spawner, add_bot, '_')).
 
 game_bots_remove() ->
     St = install_api(),
     {ok, [true | _], _} = eval("return game.bots.remove('bot_Spark')", St),
-    ?assert(asobi_mock:called(asobi_bot_spawner, remove_bot, [self(), ~"bot_Spark"])).
+    ?assert(stunt:called(asobi_bot_spawner, remove_bot, [self(), ~"bot_Spark"])).
 
 %% A world and a zone VM bind `match_pid` to the *world* server, so these
 %% would otherwise reach asobi_world_server: bots.add would seat a bot in a
@@ -339,21 +339,21 @@ game_bots_remove() ->
 %% world down with every player in it.
 set_joinable_world_vm() ->
     assert_refused_off_match("return game.match.set_joinable(false).error", install_api_world()),
-    ?assertNot(asobi_mock:called(asobi_match_server, set_joinable, '_')).
+    ?assertNot(stunt:called(asobi_match_server, set_joinable, '_')).
 
 set_joinable_zone_vm() ->
     assert_refused_off_match(
         "return game.match.set_joinable(false).error", install_api_with_zone()
     ),
-    ?assertNot(asobi_mock:called(asobi_match_server, set_joinable, '_')).
+    ?assertNot(stunt:called(asobi_match_server, set_joinable, '_')).
 
 bots_add_world_vm() ->
     assert_refused_off_match("return game.bots.add('Spark').error", install_api_world()),
-    ?assertNot(asobi_mock:called(asobi_bot_spawner, add_bot, '_')).
+    ?assertNot(stunt:called(asobi_bot_spawner, add_bot, '_')).
 
 bots_remove_world_vm() ->
     assert_refused_off_match("return game.bots.remove('bot_Spark').error", install_api_world()),
-    ?assertNot(asobi_mock:called(asobi_bot_spawner, remove_bot, '_')).
+    ?assertNot(stunt:called(asobi_bot_spawner, remove_bot, '_')).
 
 assert_refused_off_match(Code, St) ->
     {ok, [Error | _], _} = eval(Code, St),
@@ -364,7 +364,7 @@ game_send() ->
     St = install_api(),
     Code = "return game.send('p1', { kind = 'hello' })",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_presence, send, [~"p1", '_'])).
+    ?assert(stunt:called(asobi_presence, send, [~"p1", '_'])).
 
 %% A plain string message must reach the player as-is, not silently
 %% collapse to an empty map (asobi#233 - game.send's message previously
@@ -374,20 +374,20 @@ game_send_string() ->
     Code = "return game.send('p1', 'jij bent speler nummer 3')",
     {ok, [true | _], _} = eval(Code, St),
     ?assert(
-        asobi_mock:called(asobi_presence, send, [~"p1", {game_message, ~"jij bent speler nummer 3"}])
+        stunt:called(asobi_presence, send, [~"p1", {game_message, ~"jij bent speler nummer 3"}])
     ).
 
 game_economy_balance() ->
     St = install_api(),
     Code = "local r = game.economy.balance('p1')\nreturn r.ok ~= nil",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_economy, get_wallets, [~"p1"])).
+    ?assert(stunt:called(asobi_economy, get_wallets, [~"p1"])).
 
 game_economy_purchase() ->
     St = install_api(),
     Code = "local r = game.economy.purchase('p1', 'sword')\nreturn r.ok ~= nil",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_economy, purchase, [~"p1", ~"sword"])).
+    ?assert(stunt:called(asobi_economy, purchase, [~"p1", ~"sword"])).
 
 game_lb_top() ->
     St = install_api(),
@@ -396,7 +396,7 @@ game_lb_top() ->
         "return #r.ok",
     {ok, [Count | _], _} = eval(Code, St),
     ?assertEqual(2, trunc(Count)),
-    ?assert(asobi_mock:called(asobi_leaderboard_server, top, [~"kills", 10])).
+    ?assert(stunt:called(asobi_leaderboard_server, top, [~"kills", 10])).
 
 game_lb_rank() ->
     St = install_api(),
@@ -415,12 +415,12 @@ game_notify_many() ->
     Code = "local r = game.notify_many({'p1','p2'}, 'reward', 'gg')\nreturn #r.ok",
     {ok, [Count | _], _} = eval(Code, St),
     ?assertEqual(2, trunc(Count)),
-    ?assert(asobi_mock:called(asobi_notify, send_many, '_')).
+    ?assert(stunt:called(asobi_notify, send_many, '_')).
 
 %% The Lua surface still returns the recipients that were reached, so a script
 %% comparing that count against the ids it passed can see a partial send.
 game_notify_many_partial() ->
-    asobi_mock:expect(asobi_notify, send_many, fun([First | _], _, _, _) ->
+    stunt:expect(asobi_notify, send_many, fun([First | _], _, _, _) ->
         {ok, [First], [{~"p2", connection_closed}]}
     end),
     St = install_api(),
@@ -464,18 +464,18 @@ game_storage_player_set() ->
 game_storage_set_upserts_second_write() ->
     St = install_api(),
     erase(storage_probe_value),
-    asobi_mock:expect(asobi_repo, all, fun(_Q) ->
+    stunt:expect(asobi_repo, all, fun(_Q) ->
         case get(storage_probe_value) of
             undefined -> {ok, []};
             V -> {ok, [#{id => ~"row-1", value => V, version => 1}]}
         end
     end),
-    asobi_mock:expect(asobi_repo, insert, fun(CS) ->
+    stunt:expect(asobi_repo, insert, fun(CS) ->
         Value = kura_changeset:get_change(CS, value),
         put(storage_probe_value, Value),
         {ok, #{value => Value}}
     end),
-    asobi_mock:expect(asobi_repo, update, fun(CS) ->
+    stunt:expect(asobi_repo, update, fun(CS) ->
         Value = kura_changeset:get_change(CS, value),
         put(storage_probe_value, Value),
         {ok, #{value => Value}}
@@ -505,7 +505,7 @@ game_storage_isolates_global_and_player_writes() ->
     St = install_api(),
     erase(storage_probe_rows),
     put(storage_probe_rows, #{}),
-    asobi_mock:expect(asobi_repo, all, fun(Q) ->
+    stunt:expect(asobi_repo, all, fun(Q) ->
         Scope = query_scope_key(Q),
         Rows = get_storage_rows(),
         case maps:get(Scope, Rows, undefined) of
@@ -513,7 +513,7 @@ game_storage_isolates_global_and_player_writes() ->
             Row -> {ok, [Row]}
         end
     end),
-    asobi_mock:expect(asobi_repo, insert, fun(CS) ->
+    stunt:expect(asobi_repo, insert, fun(CS) ->
         Collection = kura_changeset:get_field(CS, collection),
         Key = kura_changeset:get_field(CS, key),
         PlayerId = kura_changeset:get_field(CS, player_id),
@@ -523,7 +523,7 @@ game_storage_isolates_global_and_player_writes() ->
         put_storage_rows((get_storage_rows())#{Scope => Row}),
         {ok, Row}
     end),
-    asobi_mock:expect(asobi_repo, update, fun(CS) ->
+    stunt:expect(asobi_repo, update, fun(CS) ->
         Doc = CS#kura_changeset.data,
         Scope = maps:get(id, Doc),
         Value = kura_changeset:get_field(CS, value),
@@ -597,34 +597,34 @@ game_economy_grant() ->
     %% Call via Lua code to get proper arg encoding
     Code = "return game.economy.grant('p1', 'gold', 100, 'reward')",
     {ok, [Result | _], St1} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_economy, grant, [~"p1", ~"gold", 100, '_'])),
+    ?assert(stunt:called(asobi_economy, grant, [~"p1", ~"gold", 100, '_'])),
     ?assert(decoded_has_key(luerl:decode(Result, St1), ~"ok")).
 
 game_economy_debit() ->
     St = install_api(),
     Code = "return game.economy.debit('p1', 'gold', 50, 'cost')",
     {ok, [Result | _], St1} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_economy, debit, [~"p1", ~"gold", 50, '_'])),
+    ?assert(stunt:called(asobi_economy, debit, [~"p1", ~"gold", 50, '_'])),
     ?assert(decoded_has_key(luerl:decode(Result, St1), ~"ok")).
 
 game_lb_submit() ->
     St = install_api(),
     Code = "return game.leaderboard.submit('kills', 'p1', 42)",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_leaderboard_server, submit, [~"kills", ~"p1", 42])).
+    ?assert(stunt:called(asobi_leaderboard_server, submit, [~"kills", ~"p1", 42])).
 
 game_notify() ->
     St = install_api(),
     Code = "return game.notify('p1', 'reward', 'You won!')",
     {ok, [Result | _], St1} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_notify, send, [~"p1", ~"reward", ~"You won!", '_'])),
+    ?assert(stunt:called(asobi_notify, send, [~"p1", ~"reward", ~"You won!", '_'])),
     ?assert(decoded_has_key(luerl:decode(Result, St1), ~"ok")).
 
 game_chat_send() ->
     St = install_api(),
     Code = "return game.chat.send('match_123', 'p1', 'gg')",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_chat_channel, send_message, [~"match_123", ~"p1", ~"gg"])).
+    ?assert(stunt:called(asobi_chat_channel, send_message, [~"match_123", ~"p1", ~"gg"])).
 
 api_in_match_init() ->
     Config = #{lua_script => fixture("test_match.lua"), match_id => ~"test-match-1"},
@@ -643,7 +643,7 @@ game_api_from_script() ->
         "return id",
     {ok, [Id | _], _} = eval(Code, St),
     ?assertEqual(~"test-uuid-v7", Id),
-    ?assert(asobi_mock:called(asobi_leaderboard_server, submit, [~"test", ~"p1", 99])).
+    ?assert(stunt:called(asobi_leaderboard_server, submit, [~"test", ~"p1", 99])).
 
 spatial_query_radius() ->
     St = install_api(),
@@ -693,20 +693,20 @@ zone_spawn() ->
     St = install_api_with_zone(),
     Code = "return game.zone.spawn('goblin', 10.0, 20.0)",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_zone, spawn_entity, '_')).
+    ?assert(stunt:called(asobi_zone, spawn_entity, '_')).
 
 zone_despawn() ->
     St = install_api_with_zone(),
     Code = "return game.zone.despawn('entity-123')",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_zone, despawn_entity, '_')).
+    ?assert(stunt:called(asobi_zone, despawn_entity, '_')).
 
 %% widgrensit/asobi#573. `true` means "asked": this runs inside the zone's own
 %% tick, so it is a cast like every other game.zone.* call.
 zone_park() ->
     St = install_api_with_zone(),
     {ok, [true | _], _} = eval("return game.zone.park()", St),
-    ?assert(asobi_mock:called(asobi_zone, park, '_')).
+    ?assert(stunt:called(asobi_zone, park, '_')).
 
 zone_park_no_zone() ->
     St = install_api_world(),
@@ -987,13 +987,13 @@ zone_apply_delivers() ->
     %% decoded Erlang term, and asserting on the integer would be asserting on
     %% something the wire cannot produce.
     {ok, [true | _], _} = eval("return game.zone.apply('pirate', { damage = 12.0 })", St),
-    ?assert(asobi_mock:called(asobi_zone, whereis_zone, [~"nb-world", {2, 1}])),
+    ?assert(stunt:called(asobi_zone, whereis_zone, [~"nb-world", {2, 1}])),
     [{_, {_, _, [_, ~"pirate", Event]}, ok} | _] = lists:filter(
         fun
             ({_, {asobi_zone, apply_effect, _}, _}) -> true;
             (_) -> false
         end,
-        asobi_mock:history(asobi_zone)
+        stunt:history(asobi_zone)
     ),
     ?assertEqual(#{~"damage" => 12.0}, Event).
 
@@ -1024,7 +1024,7 @@ zone_apply_oversized_event() ->
         "return game.zone.apply('pirate', big)",
     {ok, [Result | _], _} = eval(Code, St),
     ?assertEqual(false, Result),
-    ?assertNot(asobi_mock:called(asobi_zone, apply_effect, '_')).
+    ?assertNot(stunt:called(asobi_zone, apply_effect, '_')).
 
 zone_apply_send_budget() ->
     St = install_api_with_grid(),
@@ -1062,7 +1062,7 @@ spatial_zone_query_radius() ->
         "return count",
     {ok, [Count | _], _} = eval(Code, St),
     ?assertEqual(2, trunc(Count)),
-    ?assert(asobi_mock:called(asobi_zone, query_radius, '_')).
+    ?assert(stunt:called(asobi_zone, query_radius, '_')).
 
 spatial_zone_query_rect() ->
     St = install_api_with_zone(),
@@ -1073,7 +1073,7 @@ spatial_zone_query_rect() ->
         "return count",
     {ok, [Count | _], _} = eval(Code, St),
     ?assertEqual(1, trunc(Count)),
-    ?assert(asobi_mock:called(asobi_zone, query_rect, '_')).
+    ?assert(stunt:called(asobi_zone, query_rect, '_')).
 
 spatial_query_rect_no_zone() ->
     St = install_api(),
@@ -1086,11 +1086,11 @@ spatial_query_radius_with_opts() ->
     %% A regression that drops the opts arg would break entity-type
     %% filtering — meck_history confirms the 4-arg variant fires.
     %%
-    %% Unloaded in an `after`: asobi_mock:expect/3 on a module nothing called
-    %% asobi_mock:new/2 for mecks it implicitly, and mocks/0 does not list it - so
+    %% Unloaded in an `after`: stunt:expect/3 on a module nothing called
+    %% stunt:new/2 for mecks it implicitly, and mocks/0 does not list it - so
     %% without this the stub outlives this test and answers every later one
     %% that reaches asobi_spatial (it did, for game.spatial.neighbours_radius).
-    asobi_mock:expect(asobi_spatial, query_radius, fun(_, _, _, _) ->
+    stunt:expect(asobi_spatial, query_radius, fun(_, _, _, _) ->
         [{~"e1", #{type => ~"npc"}, 4.0}]
     end),
     try
@@ -1100,21 +1100,21 @@ spatial_query_radius_with_opts() ->
             "return #r",
         {ok, [Count | _], _} = eval(Code, St),
         ?assertEqual(1, trunc(Count)),
-        ?assert(asobi_mock:called(asobi_spatial, query_radius, '_'))
+        ?assert(stunt:called(asobi_spatial, query_radius, '_'))
     after
-        asobi_mock:unload(asobi_spatial)
+        stunt:unload(asobi_spatial)
     end.
 
 %% `nearest/4` takes its cap from `n`, not from `max_results`.
 spatial_nearest_with_opts() ->
     St = install_api(),
-    asobi_mock:expect(asobi_spatial, nearest, fun(_, _, _, _) ->
+    stunt:expect(asobi_spatial, nearest, fun(_, _, _, _) ->
         [{~"e1", #{type => ~"npc"}, 1.0}]
     end),
     try
         spatial_nearest_with_opts_body(St)
     after
-        asobi_mock:unload(asobi_spatial)
+        stunt:unload(asobi_spatial)
     end.
 
 spatial_nearest_with_opts_body(St) ->
@@ -1125,11 +1125,11 @@ spatial_nearest_with_opts_body(St) ->
         "return #r",
     {ok, [Count | _], _} = eval(Code, St),
     ?assertEqual(1, trunc(Count)),
-    %% Asserts exactly one nearest/4 call and its opts, where asobi_mock:called/3 would
+    %% Asserts exactly one nearest/4 call and its opts, where stunt:called/3 would
     %% pass on any number of calls with any arguments.
     Calls = [
         O
-     || {_, {asobi_spatial, nearest, [_, _, _, O]}, _} <- asobi_mock:history(asobi_spatial)
+     || {_, {asobi_spatial, nearest, [_, _, _, O]}, _} <- stunt:history(asobi_spatial)
     ],
     ?assertEqual([#{type => ~"npc", exclude => ~"b"}], Calls).
 
@@ -1151,7 +1151,7 @@ zone_spawn_with_overrides() ->
     St = install_api_with_zone(),
     Code = "return game.zone.spawn('goblin', 10.0, 20.0, { hp = 50 })",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_zone, spawn_entity, [self(), ~"goblin", '_', '_'])).
+    ?assert(stunt:called(asobi_zone, spawn_entity, [self(), ~"goblin", '_', '_'])).
 
 %% asobi_lua#110: a live known-template set (as init_zone_state/2 stashes
 %% in the process dictionary for a real per-zone VM) still spawns and
@@ -1160,7 +1160,7 @@ zone_spawn_known_template() ->
     St = install_api_with_zone_templates(#{~"goblin" => #{type => ~"npc"}}),
     Code = "return game.zone.spawn('goblin', 10.0, 20.0)",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_zone, spawn_entity, '_')).
+    ?assert(stunt:called(asobi_zone, spawn_entity, '_')).
 
 %% asobi_lua#110: a typo'd template_id must return false synchronously
 %% instead of true - and must never reach asobi_zone:spawn_entity at all.
@@ -1168,19 +1168,19 @@ zone_spawn_unknown_template() ->
     St = install_api_with_zone_templates(#{~"goblin" => #{type => ~"npc"}}),
     Code = "return game.zone.spawn('gobiln', 10.0, 20.0)",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_zone, spawn_entity, '_')).
+    ?assertNot(stunt:called(asobi_zone, spawn_entity, '_')).
 
 zone_spawn_unknown_template_with_overrides() ->
     St = install_api_with_zone_templates(#{~"goblin" => #{type => ~"npc"}}),
     Code = "return game.zone.spawn('gobiln', 10.0, 20.0, { hp = 50 })",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_zone, spawn_entity, '_')).
+    ?assertNot(stunt:called(asobi_zone, spawn_entity, '_')).
 
 terrain_get_chunk() ->
     St = install_api_with_terrain(),
     Code = "local r = game.terrain.get_chunk(0, 0)\nreturn r.ok ~= nil",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_terrain_store, get_chunk, '_')).
+    ?assert(stunt:called(asobi_terrain_store, get_chunk, '_')).
 
 terrain_get_chunk_no_store() ->
     St = install_api(),
@@ -1191,7 +1191,7 @@ terrain_preload() ->
     St = install_api_with_terrain(),
     Code = "return game.terrain.preload({ { cx = 0, cy = 0 }, { cx = 1, cy = 0 } })",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_terrain_store, preload_chunks, '_')).
+    ?assert(stunt:called(asobi_terrain_store, preload_chunks, '_')).
 
 %% --- to_storage_value coercion ---
 
@@ -1253,17 +1253,17 @@ storage_player_set_array() ->
 -spec storage_player_set_roundtrip(string(), term()) -> ok.
 storage_player_set_roundtrip(LuaValueExpr, Expected) ->
     St = install_api(),
-    asobi_mock:reset(asobi_repo),
-    asobi_mock:expect(asobi_repo, all, fun(_) -> {ok, []} end),
+    stunt:reset(asobi_repo),
+    stunt:expect(asobi_repo, all, fun(_) -> {ok, []} end),
     Code =
         "local r = game.storage.player_set('p1', 'inv', 'k', " ++
             LuaValueExpr ++
             ")\nreturn r.ok ~= nil",
     {ok, [true | _], _} = eval(Code, St),
-    %% kura_changeset:cast/4 receives the params map; asobi_mock:history captures
+    %% kura_changeset:cast/4 receives the params map; stunt:history captures
     %% every call to asobi_repo:insert/1. Pull the most recent insert and
     %% verify the value field round-trips intact.
-    History = asobi_mock:history(asobi_repo),
+    History = stunt:history(asobi_repo),
     [{_, {asobi_repo, insert, [Changeset]}, _} | _] =
         lists:reverse([H || H <- History, element(2, element(2, H)) =:= insert]),
     ?assertEqual(Expected, changeset_param(Changeset, value)).
@@ -1299,81 +1299,81 @@ probe_economy_grant_inert() ->
     St = install_api_probe(),
     Code = "return game.economy.grant('p1', 'gold', 100, 'reward')",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_economy, grant, '_')).
+    ?assertNot(stunt:called(asobi_economy, grant, '_')).
 
 probe_economy_debit_inert() ->
     St = install_api_probe(),
     Code = "return game.economy.debit('p1', 'gold', 50, 'cost')",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_economy, debit, '_')).
+    ?assertNot(stunt:called(asobi_economy, debit, '_')).
 
 probe_economy_purchase_inert() ->
     St = install_api_probe(),
     Code = "return game.economy.purchase('p1', 'sword')",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_economy, purchase, '_')).
+    ?assertNot(stunt:called(asobi_economy, purchase, '_')).
 
 probe_economy_balance_live() ->
     St = install_api_probe(),
     Code = "local r = game.economy.balance('p1')\nreturn r.ok ~= nil",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_economy, get_wallets, [~"p1"])).
+    ?assert(stunt:called(asobi_economy, get_wallets, [~"p1"])).
 
 probe_broadcast_inert() ->
     St = install_api_probe(),
     Code = "return game.broadcast('hello', { msg = 'world' })",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_match_server, broadcast_event, '_')).
+    ?assertNot(stunt:called(asobi_match_server, broadcast_event, '_')).
 
 probe_send_inert() ->
     St = install_api_probe(),
     Code = "return game.send('p1', { kind = 'hello' })",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_presence, send, '_')).
+    ?assertNot(stunt:called(asobi_presence, send, '_')).
 
 probe_lb_submit_inert() ->
     St = install_api_probe(),
     Code = "return game.leaderboard.submit('kills', 'p1', 42)",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_leaderboard_server, submit, '_')).
+    ?assertNot(stunt:called(asobi_leaderboard_server, submit, '_')).
 
 probe_lb_top_live() ->
     St = install_api_probe(),
     Code = "local r = game.leaderboard.top('kills', 10)\nreturn #r.ok",
     {ok, [Count | _], _} = eval(Code, St),
     ?assertEqual(2, trunc(Count)),
-    ?assert(asobi_mock:called(asobi_leaderboard_server, top, [~"kills", 10])).
+    ?assert(stunt:called(asobi_leaderboard_server, top, [~"kills", 10])).
 
 probe_notify_inert() ->
     St = install_api_probe(),
     Code = "return game.notify('p1', 'reward', 'You won!')",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_notify, send, '_')).
+    ?assertNot(stunt:called(asobi_notify, send, '_')).
 
 probe_notify_many_inert() ->
     St = install_api_probe(),
     Code = "return game.notify_many({'p1','p2'}, 'reward', 'gg')",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_notify, send_many, '_')).
+    ?assertNot(stunt:called(asobi_notify, send_many, '_')).
 
 probe_storage_set_inert() ->
     St = install_api_probe(),
     Code = "return game.storage.set('settings', 'theme', { value = 'dark' })",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_repo, insert, '_')),
-    ?assertNot(asobi_mock:called(asobi_repo, update, '_')).
+    ?assertNot(stunt:called(asobi_repo, insert, '_')),
+    ?assertNot(stunt:called(asobi_repo, update, '_')).
 
 probe_storage_get_live() ->
     St = install_api_probe(),
     Code = "local r = game.storage.get('settings', 'theme')\nreturn r.error ~= nil",
     {ok, [true | _], _} = eval(Code, St),
-    ?assert(asobi_mock:called(asobi_repo, all, '_')).
+    ?assert(stunt:called(asobi_repo, all, '_')).
 
 probe_chat_send_inert() ->
     St = install_api_probe(),
     Code = "return game.chat.send('match_123', 'p1', 'gg')",
     {ok, [false | _], _} = eval(Code, St),
-    ?assertNot(asobi_mock:called(asobi_chat_channel, send_message, '_')).
+    ?assertNot(stunt:called(asobi_chat_channel, send_message, '_')).
 
 %% --- Reserved namespaces (asobi_lua_surface) ---
 %%

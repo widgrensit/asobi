@@ -22,13 +22,13 @@ setup() ->
         {ok, _} -> ok;
         {error, {already_started, _}} -> ok
     end,
-    asobi_mock:new(asobi_zone_snapshotter, [no_link, non_strict]),
-    asobi_mock:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
-    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(Snap) ->
+    stunt:new(asobi_zone_snapshotter, [no_link, non_strict]),
+    stunt:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
+    stunt:expect(asobi_zone_snapshotter, snapshot_sync, fun(Snap) ->
         ets:insert(?MODULE, {snapshot, Snap}),
         ok
     end),
-    asobi_mock:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
+    stunt:expect(asobi_zone_snapshotter, load_snapshot, fun(_, _) -> {error, not_found} end),
     case ets:whereis(?MODULE) of
         undefined -> ets:new(?MODULE, [named_table, public, set]);
         _ -> ets:delete_all_objects(?MODULE)
@@ -36,7 +36,7 @@ setup() ->
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_zone_snapshotter).
+    stunt:unload(asobi_zone_snapshotter).
 
 zone_config(Sup) ->
     #{

@@ -25,19 +25,19 @@ setup() ->
         _ ->
             ets:delete_all_objects(asobi_player_worlds)
     end,
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
-    asobi_mock:new(asobi_presence, [non_strict, no_link]),
-    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
-    asobi_mock:expect(asobi_presence, track, fun(_PlayerId, _Pid) -> ok end),
-    asobi_mock:expect(asobi_presence, untrack, fun(_PlayerId) -> ok end),
-    asobi_mock:expect(asobi_presence, update, fun(_PlayerId, _Status) -> ok end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    stunt:new(asobi_presence, [non_strict, no_link]),
+    stunt:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    stunt:expect(asobi_presence, track, fun(_PlayerId, _Pid) -> ok end),
+    stunt:expect(asobi_presence, untrack, fun(_PlayerId) -> ok end),
+    stunt:expect(asobi_presence, update, fun(_PlayerId, _Status) -> ok end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_presence),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_presence),
+    stunt:unload(asobi_repo),
     ok.
 
 start_world() ->
@@ -152,8 +152,8 @@ join_rejects_full() ->
 join_zone_unavailable_returns_error() ->
     Ctx = start_world(),
     Pid = maps:get(world_pid, Ctx),
-    asobi_mock:new(asobi_zone_manager, [passthrough]),
-    asobi_mock:expect(asobi_zone_manager, ensure_zone, fun(_Ref, _Coords) ->
+    stunt:new(asobi_zone_manager, [passthrough]),
+    stunt:expect(asobi_zone_manager, ensure_zone, fun(_Ref, _Coords) ->
         {error, max_zones_reached}
     end),
     try
@@ -161,7 +161,7 @@ join_zone_unavailable_returns_error() ->
         ?assert(is_process_alive(Pid)),
         ?assertEqual(0, maps:get(player_count, asobi_world_server:get_info(Pid)))
     after
-        asobi_mock:unload(asobi_zone_manager)
+        stunt:unload(asobi_zone_manager)
     end,
     stop_world(Ctx).
 
@@ -176,10 +176,10 @@ move_zone_unavailable_is_a_noop() ->
     %% which is zone {1,1} at zone_size=100 (see ?BASE_CONFIG).
     ok = asobi_world_server:join(Pid, ~"p1"),
     _ = sys:get_state(Pid),
-    asobi_mock:new(asobi_zone_manager, [passthrough]),
-    asobi_mock:expect(asobi_zone_manager, ensure_zone, fun
+    stunt:new(asobi_zone_manager, [passthrough]),
+    stunt:expect(asobi_zone_manager, ensure_zone, fun
         (_Ref, {0, 0}) -> {error, max_zones_reached};
-        (Ref, Coords) -> asobi_mock:passthrough([Ref, Coords])
+        (Ref, Coords) -> stunt:passthrough([Ref, Coords])
     end),
     try
         %% {0.0, 0.0} is zone {0,0} - a real zone-crossing, mocked to fail.
@@ -188,7 +188,7 @@ move_zone_unavailable_is_a_noop() ->
         ?assert(is_process_alive(Pid)),
         ?assertEqual(1, maps:get(player_count, asobi_world_server:get_info(Pid)))
     after
-        asobi_mock:unload(asobi_zone_manager)
+        stunt:unload(asobi_zone_manager)
     end,
     stop_world(Ctx).
 
@@ -206,25 +206,25 @@ move_zone_unavailable_after_removal_is_defensive() ->
     ok = asobi_world_server:join(Pid, ~"p1"),
     _ = sys:get_state(Pid),
     Counter = counters:new(1, []),
-    asobi_mock:new(asobi_zone_manager, [passthrough]),
-    asobi_mock:expect(asobi_zone_manager, ensure_zone, fun
+    stunt:new(asobi_zone_manager, [passthrough]),
+    stunt:expect(asobi_zone_manager, ensure_zone, fun
         (Ref, {0, 0} = Coords) ->
             case counters:get(Counter, 1) of
                 0 ->
                     counters:add(Counter, 1, 1),
-                    asobi_mock:passthrough([Ref, Coords]);
+                    stunt:passthrough([Ref, Coords]);
                 _ ->
                     {error, max_zones_reached}
             end;
         (Ref, Coords) ->
-            asobi_mock:passthrough([Ref, Coords])
+            stunt:passthrough([Ref, Coords])
     end),
     try
         asobi_world_server:move_player(Pid, ~"p1", {0.0, 0.0}),
         _ = sys:get_state(Pid),
         ?assert(is_process_alive(Pid))
     after
-        asobi_mock:unload(asobi_zone_manager)
+        stunt:unload(asobi_zone_manager)
     end,
     stop_world(Ctx).
 
@@ -236,12 +236,12 @@ restore_entities_skips_unavailable_zone() ->
             zone_state => #{}, entities => #{~"e1" => #{x => 0.0, y => 0.0}}, spawner_state => #{}
         }
     },
-    asobi_mock:new(asobi_zone_snapshotter, [passthrough]),
-    asobi_mock:expect(asobi_zone_snapshotter, load_snapshots, fun(_WorldId) -> {ok, Snapshot} end),
-    asobi_mock:new(asobi_zone_manager, [passthrough]),
-    asobi_mock:expect(asobi_zone_manager, ensure_zone, fun
+    stunt:new(asobi_zone_snapshotter, [passthrough]),
+    stunt:expect(asobi_zone_snapshotter, load_snapshots, fun(_WorldId) -> {ok, Snapshot} end),
+    stunt:new(asobi_zone_manager, [passthrough]),
+    stunt:expect(asobi_zone_manager, ensure_zone, fun
         (_Ref, {0, 0}) -> {error, max_zones_reached};
-        (Ref, Coords) -> asobi_mock:passthrough([Ref, Coords])
+        (Ref, Coords) -> stunt:passthrough([Ref, Coords])
     end),
     try
         Ctx = start_world(#{persistence => true}),
@@ -251,8 +251,8 @@ restore_entities_skips_unavailable_zone() ->
         ?assertEqual(running, maps:get(status, Info)),
         stop_world(Ctx)
     after
-        asobi_mock:unload(asobi_zone_manager),
-        asobi_mock:unload(asobi_zone_snapshotter)
+        stunt:unload(asobi_zone_manager),
+        stunt:unload(asobi_zone_snapshotter)
     end.
 
 leave_player() ->
@@ -375,8 +375,8 @@ empty_phases_does_not_finish() ->
     %% Inject phases/1 that returns []. Before the fix, the world would
     %% transition to `finished` on the first post_tick because asobi_phase:init([])
     %% returns a state with status=complete.
-    asobi_mock:new(asobi_test_world_game, [passthrough, non_strict]),
-    asobi_mock:expect(asobi_test_world_game, phases, fun(_GameConfig) -> [] end),
+    stunt:new(asobi_test_world_game, [passthrough, non_strict]),
+    stunt:expect(asobi_test_world_game, phases, fun(_GameConfig) -> [] end),
     try
         Ctx = #{world_pid := Pid} = start_world(),
         asobi_world_server:join(Pid, <<"ph1">>),
@@ -389,7 +389,7 @@ empty_phases_does_not_finish() ->
         ?assertEqual(running, maps:get(status, asobi_world_server:get_info(Pid))),
         stop_world(Ctx)
     after
-        asobi_mock:unload(asobi_test_world_game)
+        stunt:unload(asobi_test_world_game)
     end.
 
 %% --- player_ttl_ms ---
@@ -629,7 +629,7 @@ broadcast_oversized_payload_is_rejected() ->
     Ctx = #{world_pid := Pid} = start_world(),
     ok = asobi_world_server:join(Pid, ~"p1"),
     Self = self(),
-    asobi_mock:expect(asobi_presence, send, fun(PlayerId, Msg) ->
+    stunt:expect(asobi_presence, send, fun(PlayerId, Msg) ->
         Self ! {sent, PlayerId, Msg},
         ok
     end),
@@ -638,14 +638,14 @@ broadcast_oversized_payload_is_rejected() ->
     _ = sys:get_state(Pid),
     Received = flush_sent(),
     ?assertEqual([], [M || {sent, _, {world_event, ~"huge", _}} = M <- Received]),
-    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    stunt:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     stop_world(Ctx).
 
 broadcast_normal_payload_is_delivered() ->
     Ctx = #{world_pid := Pid} = start_world(),
     ok = asobi_world_server:join(Pid, ~"p1"),
     Self = self(),
-    asobi_mock:expect(asobi_presence, send, fun(PlayerId, Msg) ->
+    stunt:expect(asobi_presence, send, fun(PlayerId, Msg) ->
         Self ! {sent, PlayerId, Msg},
         ok
     end),
@@ -653,7 +653,7 @@ broadcast_normal_payload_is_delivered() ->
     _ = sys:get_state(Pid),
     Received = flush_sent(),
     ?assert(length([M || {sent, _, {world_event, ~"small", _}} = M <- Received]) >= 1),
-    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    stunt:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     stop_world(Ctx).
 
 flush_sent() ->
@@ -906,16 +906,16 @@ dies_in_hook() ->
     try
         PlayerId = ~"dies_in_hook",
         SessionPid = asobi_test_helpers:fake_session(PlayerId),
-        asobi_mock:new(asobi_game_join, [passthrough, no_link]),
+        stunt:new(asobi_game_join, [passthrough, no_link]),
         try
-            asobi_mock:expect(asobi_game_join, invoke, fun(Mod, P, C, GS) ->
+            stunt:expect(asobi_game_join, invoke, fun(Mod, P, C, GS) ->
                 exit(SessionPid, kill),
                 ?wait_until(pg:get_members(nova_scope, {player, PlayerId}) =:= [], 250),
-                asobi_mock:passthrough([Mod, P, C, GS])
+                stunt:passthrough([Mod, P, C, GS])
             end),
             ?assertEqual(ok, asobi_world_server:join_if_session(Pid, PlayerId))
         after
-            asobi_mock:unload(asobi_game_join)
+            stunt:unload(asobi_game_join)
         end,
         ?wait_until(count(Pid) =:= 0),
         ?assertEqual(0, maps:get(player_count, asobi_world_server:get_info(Pid)))

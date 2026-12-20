@@ -92,11 +92,11 @@ probe_vm_side_effects_test_() ->
     ]}.
 
 economy_mock_setup() ->
-    asobi_mock:new(asobi_economy, [no_link]),
-    asobi_mock:expect(asobi_economy, grant, fun(_, _, _, _) -> {ok, #{}} end).
+    stunt:new(asobi_economy, [no_link]),
+    stunt:expect(asobi_economy, grant, fun(_, _, _, _) -> {ok, #{}} end).
 
 economy_mock_cleanup(_) ->
-    asobi_mock:unload(asobi_economy).
+    stunt:unload(asobi_economy).
 
 top_level_grant_fires_once() ->
     Path = temp_script(
@@ -126,7 +126,7 @@ top_level_grant_fires_once() ->
         {ok, _State} = asobi_lua_match:init(GameConfig),
         Phases = asobi_lua_match:phases(GameConfig),
         ?assertEqual(1, length(Phases)),
-        ?assertEqual(1, asobi_mock:num_calls(asobi_economy, grant, '_'))
+        ?assertEqual(1, stunt:num_calls(asobi_economy, grant, '_'))
     after
         file:delete(Path)
     end.
@@ -877,13 +877,13 @@ log_limiter_setup() ->
     OldPrimary = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => undefined, level => all}),
-    asobi_mock:new(seki, [no_link, passthrough]),
+    stunt:new(seki, [no_link, passthrough]),
     OldPrimary.
 
 log_limiter_cleanup(OldPrimary) ->
     _ = logger:remove_handler(?MODULE),
     ok = logger:set_primary_config(OldPrimary),
-    asobi_mock:unload(seki).
+    stunt:unload(seki).
 
 %% eunit runs each foreach test in its own process, so the receiving pid
 %% must be attached per-test, not captured in setup.
@@ -908,7 +908,7 @@ failing_tick_script() ->
 
 match_script_log_suppressed_on_deny() ->
     attach_log(),
-    asobi_mock:expect(seki, check, fun(asobi_script_log_limiter, _Key) -> {deny, 0} end),
+    stunt:expect(seki, check, fun(asobi_script_log_limiter, _Key) -> {deny, 0} end),
     Path = temp_script(failing_tick_script()),
     try
         {ok, S0} = asobi_lua_match:init(#{lua_script => Path}),
@@ -918,7 +918,7 @@ match_script_log_suppressed_on_deny() ->
             {lua_match_log, error, _} -> error(unexpected_log_line_while_denied)
         after 50 -> ok
         end,
-        ?assertEqual(2, asobi_mock:num_calls(seki, check, [asobi_script_log_limiter, '_']))
+        ?assertEqual(2, stunt:num_calls(seki, check, [asobi_script_log_limiter, '_']))
     after
         file:delete(Path)
     end.
@@ -926,7 +926,7 @@ match_script_log_suppressed_on_deny() ->
 match_script_log_allowed_key_shape() ->
     attach_log(),
     Path = temp_script(failing_tick_script()),
-    asobi_mock:expect(seki, check, fun
+    stunt:expect(seki, check, fun
         (asobi_script_log_limiter, {S, tick}) when S =:= Path -> {allow, 1};
         (asobi_script_log_limiter, Other) -> error({unexpected_key, Other})
     end),

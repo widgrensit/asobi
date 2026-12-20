@@ -24,16 +24,16 @@ setup() ->
         undefined -> pg:start_link(nova_scope);
         _ -> ok
     end,
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
-    asobi_mock:new(asobi_presence, [non_strict, no_link]),
-    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    stunt:new(asobi_presence, [non_strict, no_link]),
+    stunt:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_presence),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_presence),
+    stunt:unload(asobi_repo),
     ok.
 
 start_world(Overrides) ->

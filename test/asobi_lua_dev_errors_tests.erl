@@ -24,14 +24,14 @@ dev_errors_test_() ->
 setup() ->
     application:unset_env(asobi_lua, dev_errors),
     os:unsetenv("ASOBI_DEV_ERRORS"),
-    asobi_mock:new(asobi_presence, [non_strict, no_link]),
-    asobi_mock:expect(asobi_presence, send, fun(_, _) -> ok end),
+    stunt:new(asobi_presence, [non_strict, no_link]),
+    stunt:expect(asobi_presence, send, fun(_, _) -> ok end),
     ok.
 
 cleanup(_) ->
     application:unset_env(asobi_lua, dev_errors),
     os:unsetenv("ASOBI_DEV_ERRORS"),
-    asobi_mock:unload(asobi_presence).
+    stunt:unload(asobi_presence).
 
 off_by_default() ->
     ?assertNot(asobi_lua_dev_errors:enabled()).
@@ -67,14 +67,14 @@ disabled_no_op() ->
         State,
         asobi_lua_dev_errors:maybe_notify(handle_input, timeout, ~"p1", State)
     ),
-    ?assertNot(asobi_mock:called(asobi_presence, send, '_')).
+    ?assertNot(stunt:called(asobi_presence, send, '_')).
 
 sends_script_error() ->
     application:set_env(asobi_lua, dev_errors, true),
     State = #{script => ~"priv/lua/game.lua"},
     State1 = asobi_lua_dev_errors:maybe_notify(handle_input, timeout, ~"p1", State),
     ?assert(is_integer(maps:get(dev_error_at, State1))),
-    [{_, {_, send, [Player, {script_error, Payload}]}, ok}] = asobi_mock:history(asobi_presence),
+    [{_, {_, send, [Player, {script_error, Payload}]}, ok}] = stunt:history(asobi_presence),
     ?assertEqual(~"p1", Player),
     ?assertEqual(~"handle_input", maps:get(~"callback", Payload)),
     ?assertEqual(~"game.lua", maps:get(~"script", Payload)),
@@ -85,7 +85,7 @@ rate_limited() ->
     State1 = asobi_lua_dev_errors:maybe_notify(handle_input, timeout, ~"p1", #{}),
     State2 = asobi_lua_dev_errors:maybe_notify(handle_input, timeout, ~"p1", State1),
     ?assertEqual(State1, State2),
-    ?assertEqual(1, asobi_mock:num_calls(asobi_presence, send, '_')).
+    ?assertEqual(1, stunt:num_calls(asobi_presence, send, '_')).
 
 window_elapsed_sends() ->
     application:set_env(asobi_lua, dev_errors, true),
@@ -93,19 +93,19 @@ window_elapsed_sends() ->
     _ = asobi_lua_dev_errors:maybe_notify(handle_input, timeout, ~"p1", #{
         dev_error_at => Past
     }),
-    ?assertEqual(1, asobi_mock:num_calls(asobi_presence, send, '_')).
+    ?assertEqual(1, stunt:num_calls(asobi_presence, send, '_')).
 
 timeout_message() ->
     application:set_env(asobi_lua, dev_errors, true),
     _ = asobi_lua_dev_errors:maybe_notify(handle_input, timeout, ~"p1", #{}),
-    [{_, {_, send, [_, {script_error, Payload}]}, ok}] = asobi_mock:history(asobi_presence),
+    [{_, {_, send, [_, {script_error, Payload}]}, ok}] = stunt:history(asobi_presence),
     ?assertEqual(~"callback timed out", maps:get(~"message", Payload)).
 
 lua_error_formatted() ->
     application:set_env(asobi_lua, dev_errors, true),
     Reason = {lua_error, {badarith, ~"+", [nil, 1]}},
     _ = asobi_lua_dev_errors:maybe_notify(handle_input, Reason, ~"p1", #{}),
-    [{_, {_, send, [_, {script_error, Payload}]}, ok}] = asobi_mock:history(asobi_presence),
+    [{_, {_, send, [_, {script_error, Payload}]}, ok}] = stunt:history(asobi_presence),
     Msg = maps:get(~"message", Payload),
     ?assertMatch({_, _}, binary:match(Msg, ~"arithmetic")).
 
@@ -113,7 +113,7 @@ message_bounded() ->
     application:set_env(asobi_lua, dev_errors, true),
     Huge = binary:copy(~"x", 5000),
     _ = asobi_lua_dev_errors:maybe_notify(handle_input, {lua_error, Huge}, ~"p1", #{}),
-    [{_, {_, send, [_, {script_error, Payload}]}, ok}] = asobi_mock:history(asobi_presence),
+    [{_, {_, send, [_, {script_error, Payload}]}, ok}] = stunt:history(asobi_presence),
     ?assert(string:length(maps:get(~"message", Payload)) =< 500).
 
 match_input_notifies() ->
@@ -132,7 +132,7 @@ match_input_notifies() ->
     {ok, State} = asobi_lua_match:init(#{lua_script => Path}),
     {ok, State1} = asobi_lua_match:handle_input(~"p1", #{~"message" => ~"up"}, State),
     ?assert(is_integer(maps:get(dev_error_at, State1))),
-    [{_, {_, send, [Player, {script_error, Payload}]}, ok}] = asobi_mock:history(asobi_presence),
+    [{_, {_, send, [Player, {script_error, Payload}]}, ok}] = stunt:history(asobi_presence),
     ?assertEqual(~"p1", Player),
     ?assertMatch({_, _}, binary:match(maps:get(~"message", Payload), ~"boom")).
 
@@ -151,7 +151,7 @@ world_cross_tick_rate_limited() ->
         {ok, _} = asobi_lua_world:handle_input(~"p1", #{~"a" => 1}, #{}),
         {_, _} = asobi_lua_world:zone_tick(#{}, ZoneState),
         {ok, _} = asobi_lua_world:handle_input(~"p1", #{~"a" => 1}, #{}),
-        ?assertEqual(1, asobi_mock:num_calls(asobi_presence, send, '_'))
+        ?assertEqual(1, stunt:num_calls(asobi_presence, send, '_'))
     after
         erlang:erase({asobi_lua_world, zone_state})
     end.

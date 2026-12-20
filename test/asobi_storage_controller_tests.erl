@@ -46,15 +46,15 @@ crashes(Fn, Req) ->
 
 setup() ->
     Was = application:get_env(asobi, storage),
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, all, fun(_) -> {ok, []} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_) -> {ok, row()} end),
-    asobi_mock:expect(asobi_repo, update, fun(_) -> {ok, row()} end),
-    asobi_mock:expect(asobi_repo, delete, fun(_, _) -> {ok, row()} end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, all, fun(_) -> {ok, []} end),
+    stunt:expect(asobi_repo, insert, fun(_) -> {ok, row()} end),
+    stunt:expect(asobi_repo, update, fun(_) -> {ok, row()} end),
+    stunt:expect(asobi_repo, delete, fun(_, _) -> {ok, row()} end),
     Was.
 
 cleanup(Was) ->
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_repo),
     case Was of
         {ok, Value} -> application:set_env(asobi, storage, Value);
         undefined -> application:unset_env(asobi, storage)
@@ -99,7 +99,7 @@ routes_reach_their_handler_when_enabled() ->
     %% get/delete would themselves answer storage.not_found on an empty DB
     %% (the object is genuinely absent), so seed a public row to prove the
     %% handler ran rather than the guard.
-    asobi_mock:expect(asobi_repo, all, fun(_) -> {ok, [row()]} end),
+    stunt:expect(asobi_repo, all, fun(_) -> {ok, [row()]} end),
     ?assertMatch({json, _}, asobi_storage_controller:get_storage(get_storage_req())),
     ?assertMatch({json, _}, asobi_storage_controller:put_storage(put_storage_req())),
     ?assertMatch({json, _}, asobi_storage_controller:delete_storage(delete_storage_req())).

@@ -46,18 +46,18 @@ extension_audit_row_test_() ->
     ]}.
 
 setup() ->
-    asobi_mock:new(asobi_ops_audit, [passthrough, no_link]),
-    asobi_mock:expect(asobi_ops_audit, mutation, fun(_Actor, Action, Target, Fun) ->
+    stunt:new(asobi_ops_audit, [passthrough, no_link]),
+    stunt:expect(asobi_ops_audit, mutation, fun(_Actor, Action, Target, Fun) ->
         persistent_term:put({?MODULE, audited}, {Action, Target}),
         Fun()
     end),
     install().
 
 setup_rows() ->
-    asobi_mock:new(asobi_repo, [passthrough, no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:new(asobi_repo, [passthrough, no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok = install(),
-    asobi_mock:reset(asobi_repo),
+    stunt:reset(asobi_repo),
     ok.
 
 install() ->
@@ -69,12 +69,12 @@ install() ->
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_ops_audit),
+    stunt:unload(asobi_ops_audit),
     _ = persistent_term:erase({?MODULE, audited}),
     uninstall().
 
 cleanup_rows(_) ->
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_repo),
     uninstall().
 
 uninstall() ->
@@ -187,12 +187,12 @@ an_off_contract_return_writes_an_error_row() ->
 %% The route table compiles before migrations run, so an action is reachable
 %% before its tables exist.
 nothing_is_served_before_migrations() ->
-    asobi_mock:new(asobi_readiness, [passthrough, no_link]),
-    asobi_mock:expect(asobi_readiness, guard, fun() -> {error, asobi_error:object(~"not_ready")} end),
+    stunt:new(asobi_readiness, [passthrough, no_link]),
+    stunt:expect(asobi_readiness, guard, fun() -> {error, asobi_error:object(~"not_ready")} end),
     try
         ?assertEqual({asobi_error, ~"not_ready"}, post(~"quests", ~"define", #{~"key" => ~"d"}))
     after
-        asobi_mock:unload(asobi_readiness)
+        stunt:unload(asobi_readiness)
     end.
 
 %% --- Helpers ---
@@ -201,7 +201,7 @@ post(Extension, Action, Params) ->
     asobi_ops_extension:handle(req(Extension, Action, #{json => Params})).
 
 row() ->
-    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = asobi_mock:history(
+    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = stunt:history(
         asobi_repo
     ),
     Changes.
@@ -221,12 +221,12 @@ req(Extension, Action, Extra) ->
 %% Re-point the declared action at another fixture function, so the handler
 %% contract is exercised through the same dispatch a real call takes.
 dispatch_mfa(Function) ->
-    asobi_mock:new(asobi_extensions, [passthrough, no_link]),
-    asobi_mock:expect(asobi_extensions, ops_action, fun(_Extension, _Action) ->
+    stunt:new(asobi_extensions, [passthrough, no_link]),
+    stunt:expect(asobi_extensions, ops_action, fun(_Extension, _Action) ->
         #{method => post, mfa => {asobi_fixture_quests_ops, Function, 2}, class => config}
     end),
     try
         post(~"quests", ~"define", #{})
     after
-        asobi_mock:unload(asobi_extensions)
+        stunt:unload(asobi_extensions)
     end.

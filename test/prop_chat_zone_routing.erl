@@ -52,16 +52,16 @@ setup() ->
             ok
     end,
     %% `no_link` mocks outlive the process that created them, so one left
-    %% behind by an earlier module makes this asobi_mock:new/2 raise
+    %% behind by an earlier module makes this stunt:new/2 raise
     %% `already_started` - a fixture that fails in milliseconds, which eunit
     %% reports as a cancelled group with nothing named. Clear first.
     unload_stale([asobi_repo, asobi_presence]),
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    catch asobi_mock:unload(asobi_repo),
+    catch stunt:unload(asobi_repo),
     ok.
 
 %% --- Property ---
@@ -257,7 +257,7 @@ narrow_list(L) when is_list(L) -> L.
 unload_stale(Modules) ->
     [
         try
-            asobi_mock:unload(M)
+            stunt:unload(M)
         catch
             _:_ -> ok
         end

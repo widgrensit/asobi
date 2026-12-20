@@ -37,13 +37,13 @@ setup() ->
         undefined -> {ok, _} = pg:start(nova_scope);
         _ -> ok
     end,
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_repo),
     ok.
 
 globals_persist() ->
