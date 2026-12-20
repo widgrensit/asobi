@@ -65,12 +65,12 @@ setup() ->
         _ ->
             ok
     end,
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_repo),
     ok.
 
 %% Registers THIS process under a shared-scope key, so leaving is not optional:

@@ -17,18 +17,18 @@ boards_test_() ->
     ]}.
 
 setup_repo() ->
-    asobi_mock:new(asobi_repo, [passthrough]),
-    asobi_mock:new(asobi_leaderboard_server, [passthrough]),
-    asobi_mock:expect(asobi_leaderboard_server, live_boards, fun() -> [] end),
+    stunt:new(asobi_repo, [passthrough]),
+    stunt:new(asobi_leaderboard_server, [passthrough]),
+    stunt:expect(asobi_leaderboard_server, live_boards, fun() -> [] end),
     ok.
 
 cleanup_repo(_) ->
-    catch asobi_mock:unload(asobi_repo),
-    catch asobi_mock:unload(asobi_leaderboard_server),
+    catch stunt:unload(asobi_repo),
+    catch stunt:unload(asobi_leaderboard_server),
     ok.
 
 expect_groups(Rows) ->
-    asobi_mock:expect(asobi_repo, all, fun(_Query) -> {ok, Rows} end).
+    stunt:expect(asobi_repo, all, fun(_Query) -> {ok, Rows} end).
 
 group_row(Id, Entries, TopScore) ->
     #{
@@ -43,14 +43,14 @@ group_row(Id, Entries, TopScore) ->
 %% ship a row per board id ever written.
 enumeration_is_grouped_and_capped() ->
     expect_groups([]),
-    asobi_mock:reset(asobi_repo),
+    stunt:reset(asobi_repo),
     {ok, _} = asobi_leaderboards:boards(),
     %% Exactly one call, which is what "grouped and capped" means and why
-    %% asobi_mock:reset/1 is above: an added asobi_repo:one/1 must fail here.
-    ?assertMatch([_], asobi_mock:history(asobi_repo)),
+    %% stunt:reset/1 is above: an added asobi_repo:one/1 must fail here.
+    ?assertMatch([_], stunt:history(asobi_repo)),
     [Query] = [
         Q
-     || {_, {asobi_repo, all, [Q]}, _} <- asobi_mock:history(asobi_repo), is_record(Q, kura_query)
+     || {_, {asobi_repo, all, [Q]}, _} <- stunt:history(asobi_repo), is_record(Q, kura_query)
     ],
     ?assertEqual([leaderboard_id], Query#kura_query.group_bys),
     ?assertEqual([{leaderboard_id, asc}], Query#kura_query.order_bys),
@@ -69,7 +69,7 @@ persisted_board_is_summarised() ->
 %% already read from does not exist.
 live_board_without_rows_is_listed() ->
     expect_groups([]),
-    asobi_mock:expect(asobi_leaderboard_server, live_boards, fun() -> [~"fresh"] end),
+    stunt:expect(asobi_leaderboard_server, live_boards, fun() -> [~"fresh"] end),
     {ok, [Board]} = asobi_leaderboards:boards(),
     ?assertEqual(
         #{board_id => ~"fresh", entries => 0, top_score => null, updated_at => null, live => true},
@@ -78,7 +78,7 @@ live_board_without_rows_is_listed() ->
 
 persisted_board_is_flagged_live() ->
     expect_groups([group_row(~"arena", 12, 900), group_row(~"duel", 3, 10)]),
-    asobi_mock:expect(asobi_leaderboard_server, live_boards, fun() -> [~"arena"] end),
+    stunt:expect(asobi_leaderboard_server, live_boards, fun() -> [~"arena"] end),
     {ok, Boards} = asobi_leaderboards:boards(),
     ?assertEqual(2, length(Boards)),
     ?assertEqual([{~"arena", true}, {~"duel", false}], [
@@ -87,7 +87,7 @@ persisted_board_is_flagged_live() ->
     ]).
 
 repo_error_is_reported_not_swallowed() ->
-    asobi_mock:expect(asobi_repo, all, fun(_Query) -> {error, closed} end),
+    stunt:expect(asobi_repo, all, fun(_Query) -> {error, closed} end),
     ?assertEqual({error, closed}, asobi_leaderboards:boards()),
     ?assertEqual(
         {error, {query_failed, closed}}, asobi_ops_leaderboards:boards(#{})

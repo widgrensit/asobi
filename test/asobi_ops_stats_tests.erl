@@ -38,11 +38,11 @@ collect_needs_no_database_test() ->
 online_players_is_null_when_presence_is_down_test_() ->
     {setup,
         fun() ->
-            asobi_mock:new(asobi_presence, [no_link, passthrough]),
-            asobi_mock:expect(asobi_presence, online_count, fun() -> exit(noproc) end),
+            stunt:new(asobi_presence, [no_link, passthrough]),
+            stunt:expect(asobi_presence, online_count, fun() -> exit(noproc) end),
             ok
         end,
-        fun(_) -> asobi_mock:unload(asobi_presence) end, [
+        fun(_) -> stunt:unload(asobi_presence) end, [
             fun() ->
                 #{data := Data} = asobi_ops_stats:collect(),
                 ?assertEqual(null, maps:get(online_players, Data))
@@ -52,11 +52,11 @@ online_players_is_null_when_presence_is_down_test_() ->
 online_players_passes_through_the_count_test_() ->
     {setup,
         fun() ->
-            asobi_mock:new(asobi_presence, [no_link, passthrough]),
-            asobi_mock:expect(asobi_presence, online_count, fun() -> 7 end),
+            stunt:new(asobi_presence, [no_link, passthrough]),
+            stunt:expect(asobi_presence, online_count, fun() -> 7 end),
             ok
         end,
-        fun(_) -> asobi_mock:unload(asobi_presence) end, [
+        fun(_) -> stunt:unload(asobi_presence) end, [
             fun() ->
                 #{data := Data} = asobi_ops_stats:collect(),
                 ?assertEqual(7, maps:get(online_players, Data))

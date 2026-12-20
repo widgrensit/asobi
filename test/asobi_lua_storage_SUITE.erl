@@ -22,7 +22,7 @@ all() ->
         player_write_does_not_clobber_global_row
     ].
 
-%% Real Postgres, no asobi_mock: `game.storage.*` is the one bridge path whose
+%% Real Postgres, no stunt: `game.storage.*` is the one bridge path whose
 %% mocked coverage encoded a wrong belief about the driver (#296 -
 %% update_all/2 rejected a raw jsonb map, so a second set never landed and
 %% the mock happily agreed). Everything here goes through asobi_repo to the

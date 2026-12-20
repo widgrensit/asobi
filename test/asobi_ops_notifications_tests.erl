@@ -13,14 +13,14 @@ broadcast_test_() ->
     ]}.
 
 setup() ->
-    asobi_mock:new(asobi_repo, [passthrough]),
-    asobi_mock:new(asobi_notify, [passthrough]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:new(asobi_repo, [passthrough]),
+    stunt:new(asobi_notify, [passthrough]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
     ok.
 
 cleanup(_) ->
-    catch asobi_mock:unload(asobi_repo),
-    catch asobi_mock:unload(asobi_notify),
+    catch stunt:unload(asobi_repo),
+    catch stunt:unload(asobi_notify),
     ok.
 
 actor() ->
@@ -33,15 +33,15 @@ actor() ->
     }.
 
 expect_send_many(Outcome) ->
-    asobi_mock:expect(asobi_notify, send_many, fun(_Ids, _Type, _Subject, _Content) -> Outcome end),
-    asobi_mock:reset(asobi_repo),
-    asobi_mock:reset(asobi_notify).
+    stunt:expect(asobi_notify, send_many, fun(_Ids, _Type, _Subject, _Content) -> Outcome end),
+    stunt:reset(asobi_repo),
+    stunt:reset(asobi_notify).
 
 broadcast() ->
     asobi_ops_notifications:broadcast(actor(), ~"system", ~"Maintenance", #{}, [~"p1", ~"p2"]).
 
 row() ->
-    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = asobi_mock:history(
+    [{_, {asobi_repo, insert, [#kura_changeset{changes = Changes}]}, _}] = stunt:history(
         asobi_repo
     ),
     Changes.
@@ -86,7 +86,7 @@ an_actor_without_player_data_sends_nothing() ->
         {error, forbidden},
         asobi_ops_notifications:broadcast(ReadOnly, ~"system", ~"Maintenance", #{}, [~"p1"])
     ),
-    ?assertNot(asobi_mock:called(asobi_notify, send_many, '_')),
+    ?assertNot(stunt:called(asobi_notify, send_many, '_')),
     ?assertEqual(~"error", maps:get(outcome, row())).
 
 %%--------------------------------------------------------------------

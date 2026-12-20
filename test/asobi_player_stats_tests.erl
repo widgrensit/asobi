@@ -12,15 +12,15 @@ setup() ->
         undefined -> ets:new(?SQL_TAB, [named_table, public, duplicate_bag]);
         _ -> ets:delete_all_objects(?SQL_TAB)
     end,
-    asobi_mock:new(kura_db, [passthrough, no_link]),
-    asobi_mock:expect(kura_db, query, fun(_Repo, SQL, [PlayerId, Win, Loss]) ->
+    stunt:new(kura_db, [passthrough, no_link]),
+    stunt:expect(kura_db, query, fun(_Repo, SQL, [PlayerId, Win, Loss]) ->
         ets:insert(?SQL_TAB, {PlayerId, Win, Loss, iolist_to_binary(SQL)}),
         #{num_rows => 1}
     end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(kura_db),
+    stunt:unload(kura_db),
     ok.
 
 record(Participants, Result) ->
@@ -102,13 +102,13 @@ sql_increments() ->
 %% for the player and never lets an insert failure escape.
 
 init_setup() ->
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:new(kura_changeset, [passthrough, no_link]),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:new(kura_changeset, [passthrough, no_link]),
     ok.
 
 init_cleanup(_) ->
-    asobi_mock:unload(kura_changeset),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(kura_changeset),
+    stunt:unload(asobi_repo),
     ok.
 
 init_test_() ->
@@ -119,17 +119,17 @@ init_test_() ->
     ]}.
 
 init_casts_and_returns_ok() ->
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, inserted} end),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, inserted} end),
     PlayerId = asobi_id:generate(),
     ?assertEqual(ok, asobi_player_stats:init(PlayerId)),
     ?assert(
-        asobi_mock:called(
+        stunt:called(
             kura_changeset, cast, [asobi_player_stats, #{}, #{player_id => PlayerId}, [player_id]]
         )
     ),
-    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, insert, '_')).
+    ?assertEqual(1, stunt:num_calls(asobi_repo, insert, '_')).
 
 init_swallows_insert_error() ->
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {error, boom} end),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {error, boom} end),
     ?assertEqual(ok, asobi_player_stats:init(asobi_id:generate())),
-    ?assertEqual(1, asobi_mock:num_calls(asobi_repo, insert, '_')).
+    ?assertEqual(1, stunt:num_calls(asobi_repo, insert, '_')).

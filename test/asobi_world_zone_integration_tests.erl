@@ -25,16 +25,16 @@ setup() ->
     %% crash the zone, and via asobi_zone_sup/asobi_world_instance's
     %% supervision, the whole world. rehome_denied_by_rate_limit_survives/0
     %% registers its own tight limiter locally to exercise the deny path.
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
-    asobi_mock:new(asobi_presence, [non_strict, no_link]),
-    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    stunt:new(asobi_presence, [non_strict, no_link]),
+    stunt:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_presence),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_presence),
+    stunt:unload(asobi_repo),
     ok.
 
 start_world() ->
@@ -525,15 +525,15 @@ world_input_crossing_touches_only_ring_delta() ->
 %% even though it stayed in the ring and so is never in the ring diff).
 ring_delta_crossing(Mgr, Player, Z11, Z00, Z30) ->
     Self = self(),
-    asobi_mock:new(asobi_zone, [passthrough]),
+    stunt:new(asobi_zone, [passthrough]),
     try
-        asobi_mock:expect(asobi_zone, subscribe, fun(ZPid, Sub) ->
+        stunt:expect(asobi_zone, subscribe, fun(ZPid, Sub) ->
             Self ! subscribed,
-            asobi_mock:passthrough([ZPid, Sub])
+            stunt:passthrough([ZPid, Sub])
         end),
-        asobi_mock:expect(asobi_zone, unsubscribe, fun(ZPid, PId) ->
+        stunt:expect(asobi_zone, unsubscribe, fun(ZPid, PId) ->
             Self ! unsubscribed,
-            asobi_mock:passthrough([ZPid, PId])
+            stunt:passthrough([ZPid, PId])
         end),
 
         %% x=225 clears zone {1,1}'s margin (edge at 200 + 15% of 100), landing
@@ -561,7 +561,7 @@ ring_delta_crossing(Mgr, Player, Z11, Z00, Z30) ->
         {ok, Z21} = asobi_zone_manager:get_zone(Mgr, {2, 1}),
         ?assertEqual(1, asobi_zone:get_subscriber_count(Z21))
     after
-        asobi_mock:unload(asobi_zone)
+        stunt:unload(asobi_zone)
     end.
 
 count_messages(Tag) ->
@@ -855,9 +855,9 @@ binary_keyed_player_rehomes_across_boundary() ->
 %% reproduces exactly that ordering, deterministically.
 join_survives_zone_reaped_after_lookup() ->
     Ctr = counters:new(1, []),
-    asobi_mock:new(asobi_zone_manager, [passthrough, no_link]),
-    asobi_mock:expect(asobi_zone_manager, ensure_zone, fun(Ref, Coords) ->
-        Result = asobi_mock:passthrough([Ref, Coords]),
+    stunt:new(asobi_zone_manager, [passthrough, no_link]),
+    stunt:expect(asobi_zone_manager, ensure_zone, fun(Ref, Coords) ->
+        Result = stunt:passthrough([Ref, Coords]),
         reap_first_zone_at({1, 1}, Coords, Result, Ctr)
     end),
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
@@ -869,7 +869,7 @@ join_survives_zone_reaped_after_lookup() ->
         ?assert(maps:is_key(~"p1", asobi_zone:get_entities(ZonePid)))
     after
         stop_world(Ctx),
-        asobi_mock:unload(asobi_zone_manager)
+        stunt:unload(asobi_zone_manager)
     end.
 
 %% Same race on the crossing half: the destination zone a crossing just
@@ -879,9 +879,9 @@ crossing_survives_zone_reaped_after_lookup() ->
     Ctx = #{world_pid := Pid, zone_mgr := Mgr} = start_world(#{lazy_zones => true}),
     try
         ?assertEqual(ok, asobi_world_server:join(Pid, ~"p1")),
-        asobi_mock:new(asobi_zone_manager, [passthrough, no_link]),
-        asobi_mock:expect(asobi_zone_manager, ensure_zone, fun(Ref, Coords) ->
-            Result = asobi_mock:passthrough([Ref, Coords]),
+        stunt:new(asobi_zone_manager, [passthrough, no_link]),
+        stunt:expect(asobi_zone_manager, ensure_zone, fun(Ref, Coords) ->
+            Result = stunt:passthrough([Ref, Coords]),
             reap_first_zone_at({2, 2}, Coords, Result, Ctr)
         end),
         %% Player starts at {100.0, 100.0} => zone {1,1}; move into {2,2}.
@@ -893,7 +893,7 @@ crossing_survives_zone_reaped_after_lookup() ->
         ?assert(maps:is_key(~"p1", asobi_zone:get_entities(ZonePid)))
     after
         stop_world(Ctx),
-        asobi_mock:unload(asobi_zone_manager)
+        stunt:unload(asobi_zone_manager)
     end.
 
 %% Stops the zone the caller just resolved, once, mimicking a reap sweep

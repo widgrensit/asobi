@@ -125,14 +125,14 @@ lua_storage_update_test_() ->
     ]}.
 
 storage_setup() ->
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, all, fun(_) -> {ok, []} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_) -> {ok, #{value => #{}}} end),
-    asobi_mock:expect(asobi_repo, update_all, fun(_, _) -> {ok, 1} end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, all, fun(_) -> {ok, []} end),
+    stunt:expect(asobi_repo, insert, fun(_) -> {ok, #{value => #{}}} end),
+    stunt:expect(asobi_repo, update_all, fun(_, _) -> {ok, 1} end),
     ok.
 
 storage_cleanup(_) ->
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_repo),
     ok.
 
 storage_st() ->
@@ -142,10 +142,10 @@ update_inserts() ->
     Code = "return game.storage.update('ships', 's1', { kills = { incr = 1 } }).ok.kills",
     {ok, [Result | _], _} = eval(Code, storage_st()),
     ?assertEqual(1, Result),
-    ?assert(asobi_mock:called(asobi_repo, insert, '_')).
+    ?assert(stunt:called(asobi_repo, insert, '_')).
 
 update_merges() ->
-    asobi_mock:expect(asobi_repo, all, fun(_) ->
+    stunt:expect(asobi_repo, all, fun(_) ->
         {ok, [#{id => ~"row1", value => #{~"hull" => 100}, version => 3}]}
     end),
     Code = "return game.storage.update('ships', 's1', { hull = { incr = -40 } }).ok.hull",
@@ -153,17 +153,17 @@ update_merges() ->
     ?assertEqual(60, Result),
     %% The UPDATE is conditional on the version that was read - that is what
     %% makes this safe for two zones writing the same entity.
-    ?assert(asobi_mock:called(asobi_repo, update_all, '_')),
-    ?assertNot(asobi_mock:called(asobi_repo, insert, '_')).
+    ?assert(stunt:called(asobi_repo, update_all, '_')),
+    ?assertNot(stunt:called(asobi_repo, insert, '_')).
 
 update_retries_on_stale() ->
     Versions = counters:new(1, []),
-    asobi_mock:expect(asobi_repo, all, fun(_) ->
+    stunt:expect(asobi_repo, all, fun(_) ->
         N = counters:get(Versions, 1),
         counters:add(Versions, 1, 1),
         {ok, [#{id => ~"row1", value => #{~"hull" => 100 - N * 10}, version => N}]}
     end),
-    asobi_mock:expect(asobi_repo, update_all, fun(_, _) ->
+    stunt:expect(asobi_repo, update_all, fun(_, _) ->
         case counters:get(Versions, 1) of
             1 -> {ok, 0};
             _ -> {ok, 1}
@@ -176,10 +176,10 @@ update_retries_on_stale() ->
     ?assertEqual(50, Result).
 
 update_gives_up() ->
-    asobi_mock:expect(asobi_repo, all, fun(_) ->
+    stunt:expect(asobi_repo, all, fun(_) ->
         {ok, [#{id => ~"row1", value => #{~"hull" => 100}, version => 3}]}
     end),
-    asobi_mock:expect(asobi_repo, update_all, fun(_, _) -> {ok, 0} end),
+    stunt:expect(asobi_repo, update_all, fun(_, _) -> {ok, 0} end),
     Code = "return game.storage.update('ships', 's1', { hull = { incr = -40 } }).error",
     {ok, [Error | _], _} = eval(Code, storage_st()),
     ?assert(is_binary(Error)).
@@ -188,5 +188,5 @@ update_bad_op() ->
     Code = "return game.storage.update('ships', 's1', { hull = { nope = 1 } }).error",
     {ok, [Error | _], _} = eval(Code, storage_st()),
     ?assert(is_binary(Error)),
-    ?assertNot(asobi_mock:called(asobi_repo, insert, '_')),
-    ?assertNot(asobi_mock:called(asobi_repo, update_all, '_')).
+    ?assertNot(stunt:called(asobi_repo, insert, '_')),
+    ?assertNot(stunt:called(asobi_repo, update_all, '_')).

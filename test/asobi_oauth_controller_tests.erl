@@ -11,11 +11,11 @@
 %% dependency does.
 
 setup() ->
-    asobi_mock:new(nova_auth_oidc_jwt, [passthrough, non_strict]),
+    stunt:new(nova_auth_oidc_jwt, [passthrough, non_strict]),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(nova_auth_oidc_jwt).
+    stunt:unload(nova_auth_oidc_jwt).
 
 validate_oidc_token_test_() ->
     {foreach, fun setup/0, fun cleanup/1, [
@@ -32,7 +32,7 @@ validate_oidc_token_test_() ->
     ]}.
 
 successful_validation_passes_through() ->
-    asobi_mock:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
+    stunt:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
         {ok, #{id => ~"user-1"}}
     end),
     ?assertEqual(
@@ -41,7 +41,7 @@ successful_validation_passes_through() ->
     ).
 
 dependency_error_passes_through() ->
-    asobi_mock:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
+    stunt:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
         {error, invalid_signature}
     end),
     ?assertEqual(
@@ -50,7 +50,7 @@ dependency_error_passes_through() ->
     ).
 
 dependency_crash_is_caught() ->
-    asobi_mock:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
+    stunt:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
         error(function_clause)
     end),
     ?assertEqual(
@@ -59,7 +59,7 @@ dependency_crash_is_caught() ->
     ).
 
 dependency_badarg_is_caught() ->
-    asobi_mock:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
+    stunt:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
         erlang:error(badarg)
     end),
     ?assertEqual(
@@ -74,7 +74,7 @@ dependency_badarg_is_caught() ->
 %% safe: it raises case_clause, which the same catch handles, rather
 %% than propagating as an uncaught try_clause exception.
 dependency_unmatched_return_is_caught() ->
-    asobi_mock:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
+    stunt:expect(nova_auth_oidc_jwt, validate_token, fun(_, _, _) ->
         something_unexpected
     end),
     ?assertEqual(
@@ -108,11 +108,11 @@ real_validation_setup() ->
             client_secret => ~"test-client-secret"
         }
     }),
-    asobi_mock:new(oidcc_provider_configuration_worker, [passthrough]),
+    stunt:new(oidcc_provider_configuration_worker, [passthrough]),
     ok.
 
 real_validation_cleanup(_) ->
-    asobi_mock:unload(oidcc_provider_configuration_worker),
+    stunt:unload(oidcc_provider_configuration_worker),
     application:unset_env(asobi, oidc_providers),
     nova_auth_oidc:invalidate_cache(asobi_oidc_config).
 
@@ -150,7 +150,7 @@ genuine_expired_token_rejected() ->
 mock_jwks(PrivKey) ->
     PubMap = element(2, jose_jwk:to_map(jose_jwk:to_public(PrivKey))),
     Jwks = jose_jwk:from_map(#{~"keys" => [PubMap]}),
-    asobi_mock:expect(oidcc_provider_configuration_worker, get_jwks, fun(_) -> Jwks end).
+    stunt:expect(oidcc_provider_configuration_worker, get_jwks, fun(_) -> Jwks end).
 
 sign_id_token(PrivKey, Claims) ->
     Jwt = jose_jwt:from(Claims),

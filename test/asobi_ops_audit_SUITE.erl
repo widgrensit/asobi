@@ -159,14 +159,14 @@ failed_extension_mutation_is_stored_as_error(Config) ->
 %% real call takes.
 raising_extension_mutation_is_stored_as_error(Config) ->
     Display = label(?FUNCTION_NAME),
-    asobi_mock:new(asobi_extensions, [passthrough, no_link]),
-    asobi_mock:expect(asobi_extensions, ops_action, fun(_Extension, _Action) ->
+    stunt:new(asobi_extensions, [passthrough, no_link]),
+    stunt:expect(asobi_extensions, ops_action, fun(_Extension, _Action) ->
         #{method => post, mfa => {asobi_fixture_quests_ops, raises, 2}, class => config}
     end),
     try
         {asobi_error, ~"internal"} = asobi_ops_extension:handle(ext_req(Display, #{}))
     after
-        asobi_mock:unload(asobi_extensions)
+        stunt:unload(asobi_extensions)
     end,
     Row = row(Display),
     ?assertEqual(~"error", maps:get(outcome, Row)),

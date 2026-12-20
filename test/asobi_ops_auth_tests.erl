@@ -206,12 +206,12 @@ the_operator_label_cannot_rename_a_minted_actor() ->
 setup() ->
     Original = application:get_env(asobi, ops_secret),
     application:set_env(asobi, ops_secret, ?SECRET),
-    asobi_mock:new(asobi_auth_cache, [passthrough]),
-    asobi_mock:expect(asobi_auth_cache, resolve_token, fun(_) -> {ok, #{id => ~"p1"}} end),
+    stunt:new(asobi_auth_cache, [passthrough]),
+    stunt:expect(asobi_auth_cache, resolve_token, fun(_) -> {ok, #{id => ~"p1"}} end),
     Original.
 
 cleanup(Original) ->
-    catch asobi_mock:unload(asobi_auth_cache),
+    catch stunt:unload(asobi_auth_cache),
     case Original of
         {ok, Value} -> application:set_env(asobi, ops_secret, Value);
         undefined -> application:unset_env(asobi, ops_secret)
@@ -246,7 +246,7 @@ rejects_a_player_bearer_token() ->
 never_consults_the_player_token_cache() ->
     _ = asobi_ops_auth:verify(ops_req(~"a-live-player-token")),
     _ = asobi_ops_auth:verify(ops_req(?SECRET)),
-    ?assertEqual(0, asobi_mock:num_calls(asobi_auth_cache, resolve_token, '_')).
+    ?assertEqual(0, stunt:num_calls(asobi_auth_cache, resolve_token, '_')).
 
 rejects_a_wrong_secret() ->
     ?assertMatch({false, 403, _, _}, asobi_ops_auth:verify(ops_req(~"not-the-secret"))).

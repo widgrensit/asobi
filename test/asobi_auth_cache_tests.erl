@@ -90,8 +90,8 @@ clear_wipes_all() ->
 epoch_race_positive_not_cached() ->
     Token = ~"tok-race-positive",
     Player = #{id => ~"player-race-positive", banned_at => nil},
-    asobi_mock:new(nova_auth_refresh, [passthrough, non_strict]),
-    asobi_mock:expect(nova_auth_refresh, get_user_by_access_token, fun(_AuthMod, _Tok) ->
+    stunt:new(nova_auth_refresh, [passthrough, non_strict]),
+    stunt:expect(nova_auth_refresh, get_user_by_access_token, fun(_AuthMod, _Tok) ->
         asobi_auth_cache:revoke_player(~"player-race-positive"),
         {ok, Player}
     end),
@@ -99,13 +99,13 @@ epoch_race_positive_not_cached() ->
         ?assertEqual({ok, Player}, asobi_auth_cache:resolve_token(Token)),
         ?assertEqual([], ets:lookup(asobi_auth_cache_tab, crypto:hash(sha256, Token)))
     after
-        asobi_mock:unload(nova_auth_refresh)
+        stunt:unload(nova_auth_refresh)
     end.
 
 epoch_race_negative_not_cached() ->
     Token = ~"tok-race-negative",
-    asobi_mock:new(nova_auth_refresh, [passthrough, non_strict]),
-    asobi_mock:expect(nova_auth_refresh, get_user_by_access_token, fun(_AuthMod, _Tok) ->
+    stunt:new(nova_auth_refresh, [passthrough, non_strict]),
+    stunt:expect(nova_auth_refresh, get_user_by_access_token, fun(_AuthMod, _Tok) ->
         %% Any revoke bumps the epoch - invalidate/1 is as good a trigger as
         %% revoke_player/1 for this race, and exercises a second call site.
         asobi_auth_cache:invalidate(~"unrelated-token"),
@@ -115,7 +115,7 @@ epoch_race_negative_not_cached() ->
         ?assertEqual({error, not_found}, asobi_auth_cache:resolve_token(Token)),
         ?assertEqual([], ets:lookup(asobi_auth_cache_tab, crypto:hash(sha256, Token)))
     after
-        asobi_mock:unload(nova_auth_refresh)
+        stunt:unload(nova_auth_refresh)
     end.
 
 banned_rejected() ->

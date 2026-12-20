@@ -11,22 +11,22 @@ setup() ->
         undefined -> pg:start_link(nova_scope);
         _ -> ok
     end,
-    asobi_mock:new(asobi_repo, [no_link, non_strict]),
-    asobi_mock:expect(asobi_repo, insert, fun(_) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_, _) -> {ok, #{}} end),
-    asobi_mock:new(asobi_presence, [no_link, non_strict]),
-    asobi_mock:expect(asobi_presence, send, fun(_, _) -> ok end),
-    asobi_mock:new(asobi_zone_snapshotter, [no_link, non_strict]),
-    asobi_mock:expect(asobi_zone_snapshotter, load_snapshots, fun(_) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_zone_snapshotter, delete_world, fun(_) -> ok end),
-    asobi_mock:expect(asobi_zone_snapshotter, snapshot_sync, fun(_) -> ok end),
-    asobi_mock:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
+    stunt:new(asobi_repo, [no_link, non_strict]),
+    stunt:expect(asobi_repo, insert, fun(_) -> {ok, #{}} end),
+    stunt:expect(asobi_repo, insert, fun(_, _) -> {ok, #{}} end),
+    stunt:new(asobi_presence, [no_link, non_strict]),
+    stunt:expect(asobi_presence, send, fun(_, _) -> ok end),
+    stunt:new(asobi_zone_snapshotter, [no_link, non_strict]),
+    stunt:expect(asobi_zone_snapshotter, load_snapshots, fun(_) -> {ok, #{}} end),
+    stunt:expect(asobi_zone_snapshotter, delete_world, fun(_) -> ok end),
+    stunt:expect(asobi_zone_snapshotter, snapshot_sync, fun(_) -> ok end),
+    stunt:expect(asobi_zone_snapshotter, snapshot, fun(_) -> ok end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_zone_snapshotter),
-    asobi_mock:unload(asobi_presence),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_zone_snapshotter),
+    stunt:unload(asobi_presence),
+    stunt:unload(asobi_repo),
     ok.
 
 world_config() ->

@@ -21,15 +21,15 @@ verify_test_() ->
     ]}.
 
 setup() ->
-    asobi_mock:new(asobi_auth_cache, [passthrough]),
-    asobi_mock:expect(asobi_auth_cache, resolve_token, fun
+    stunt:new(asobi_auth_cache, [passthrough]),
+    stunt:expect(asobi_auth_cache, resolve_token, fun
         (~"good") -> {ok, #{id => ~"p1", email => ~"ada@example.com", password_hash => ~"secret"}};
         (_) -> {error, not_found}
     end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_auth_cache).
+    stunt:unload(asobi_auth_cache).
 
 req(Headers) -> #{headers => Headers}.
 

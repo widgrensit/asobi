@@ -21,16 +21,16 @@ setup() ->
     asobi_readiness:mark_ready(),
     %% The gateway half of the mint. It has to answer before the credential is
     %% handed out, so the plane is "configured" here without a gateway to talk to.
-    asobi_mock:new(asobi_dgram_link_client, [passthrough, non_strict]),
-    asobi_mock:expect(asobi_dgram_link_client, enabled, 0, true),
-    asobi_mock:expect(asobi_dgram_link_client, register, 1, ok),
-    asobi_mock:expect(asobi_dgram_link_client, unregister, 1, ok),
+    stunt:new(asobi_dgram_link_client, [passthrough, non_strict]),
+    stunt:expect(asobi_dgram_link_client, enabled, 0, true),
+    stunt:expect(asobi_dgram_link_client, register, 1, ok),
+    stunt:expect(asobi_dgram_link_client, unregister, 1, ok),
     {ok, Mint} = asobi_dgram_mint:start_link(),
     Mint.
 
 cleanup(Mint) ->
     gen_server:stop(Mint),
-    asobi_mock:unload(asobi_dgram_link_client),
+    stunt:unload(asobi_dgram_link_client),
     asobi_readiness:reset(),
     ok.
 

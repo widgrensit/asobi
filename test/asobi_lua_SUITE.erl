@@ -66,34 +66,34 @@ end_per_suite(_Config) ->
     ok.
 
 init_per_testcase(_TC, Config) ->
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:expect(asobi_repo, insert, fun(_CS, _Opts) -> {ok, #{}} end),
     %% asobi#329 wrapped the match-result write in a transaction so the record
     %% and the stats bump land together. The mock is strict, so every repo
     %% function the finish path reaches has to be stubbed or it is `undef` -
     %% which kills the match server mid-finish and surfaces here only as
     %% `match_did_not_finish`. This suite runs without a repo pool, so run the
     %% fun inline rather than reaching for a database that is not there.
-    asobi_mock:expect(asobi_repo, transaction, fun(Fun) -> {ok, Fun()} end),
+    stunt:expect(asobi_repo, transaction, fun(Fun) -> {ok, Fun()} end),
     %% Stats persistence has its own tests; this suite is the Lua match
     %% lifecycle and should not need to know how a stats row is written.
-    asobi_mock:new(asobi_player_stats, [no_link]),
-    asobi_mock:expect(asobi_player_stats, record_match, fun(_Participants, _Result) -> ok end),
-    asobi_mock:new(asobi_presence, [non_strict, no_link]),
-    asobi_mock:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
+    stunt:new(asobi_player_stats, [no_link]),
+    stunt:expect(asobi_player_stats, record_match, fun(_Participants, _Result) -> ok end),
+    stunt:new(asobi_presence, [non_strict, no_link]),
+    stunt:expect(asobi_presence, send, fun(_PlayerId, _Msg) -> ok end),
     %% Bots now register themselves as delivery targets. The mock replaces the
     %% whole module, so anything asobi_bot reaches for and this suite has not
     %% stubbed is `undef` and kills the bot at init - surfacing here as a bot
     %% that never joined rather than as a missing stub.
-    asobi_mock:expect(asobi_presence, track_bot, fun(_BotId, _Pid) -> ok end),
-    asobi_mock:expect(asobi_presence, untrack_bot, fun(_BotId, _Pid) -> ok end),
+    stunt:expect(asobi_presence, track_bot, fun(_BotId, _Pid) -> ok end),
+    stunt:expect(asobi_presence, untrack_bot, fun(_BotId, _Pid) -> ok end),
     Config.
 
 end_per_testcase(_TC, _Config) ->
-    asobi_mock:unload(asobi_presence),
-    asobi_mock:unload(asobi_player_stats),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_presence),
+    stunt:unload(asobi_player_stats),
+    stunt:unload(asobi_repo),
     ok.
 
 %% --- Helpers ---
@@ -309,8 +309,8 @@ lua_match_server_finished(Config) ->
 
     receive
         {'DOWN', Ref, process, Pid, normal} ->
-            ?assert(asobi_mock:called(asobi_presence, send, [~"p1", '_'])),
-            ?assert(asobi_mock:called(asobi_presence, send, [~"p2", '_']))
+            ?assert(stunt:called(asobi_presence, send, [~"p1", '_'])),
+            ?assert(stunt:called(asobi_presence, send, [~"p2", '_']))
     after 10000 ->
         stop(Pid),
         ct:fail(match_did_not_finish)

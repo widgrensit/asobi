@@ -511,8 +511,8 @@ phases_from_raw_config_test() ->
 %% idempotency key on that primitive. This pins that a probe boot never
 %% reaches asobi_economy at all, no matter how many times it is asked.
 probe_vm_suppresses_top_level_side_effects_test() ->
-    asobi_mock:new(asobi_economy, [no_link]),
-    asobi_mock:expect(asobi_economy, grant, fun(_, _, _, _) -> {ok, #{}} end),
+    stunt:new(asobi_economy, [no_link]),
+    stunt:expect(asobi_economy, grant, fun(_, _, _, _) -> {ok, #{}} end),
     Path = world_temp_script(
         ~"""
         match_size = 1
@@ -536,10 +536,10 @@ probe_vm_suppresses_top_level_side_effects_test() ->
         Phases2 = asobi_lua_world:phases(GameConfig),
         ?assertEqual(1, length(Phases1)),
         ?assertEqual(1, length(Phases2)),
-        ?assertEqual(0, asobi_mock:num_calls(asobi_economy, grant, '_'))
+        ?assertEqual(0, stunt:num_calls(asobi_economy, grant, '_'))
     after
         file:delete(Path),
-        asobi_mock:unload(asobi_economy)
+        stunt:unload(asobi_economy)
     end.
 
 on_phase_started_threads_state_test() ->
@@ -982,13 +982,13 @@ log_limiter_setup() ->
     OldPrimary = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => undefined, level => all}),
-    asobi_mock:new(seki, [no_link, passthrough]),
+    stunt:new(seki, [no_link, passthrough]),
     OldPrimary.
 
 log_limiter_cleanup(OldPrimary) ->
     _ = logger:remove_handler(?MODULE),
     ok = logger:set_primary_config(OldPrimary),
-    asobi_mock:unload(seki).
+    stunt:unload(seki).
 
 %% eunit runs each foreach test in its own process, so the receiving pid
 %% must be attached per-test, not captured in setup.
@@ -1002,7 +1002,7 @@ log(_, _) ->
 
 script_log_suppressed_on_deny() ->
     attach_log(),
-    asobi_mock:expect(seki, check, fun(asobi_script_log_limiter, _Key) -> {deny, 0} end),
+    stunt:expect(seki, check, fun(asobi_script_log_limiter, _Key) -> {deny, 0} end),
     Config = #{game_config => #{lua_script => "/nonexistent/path.lua"}},
     ?assertEqual({ok, #{}}, asobi_lua_world:generate_world(0, Config)),
     ?assertEqual({ok, #{}}, asobi_lua_world:generate_world(0, Config)),
@@ -1011,11 +1011,11 @@ script_log_suppressed_on_deny() ->
         {lua_world_log, warning, _} -> error(unexpected_log_line_while_denied)
     after 50 -> ok
     end,
-    ?assertEqual(3, asobi_mock:num_calls(seki, check, [asobi_script_log_limiter, '_'])).
+    ?assertEqual(3, stunt:num_calls(seki, check, [asobi_script_log_limiter, '_'])).
 
 script_log_allowed_key_shape() ->
     attach_log(),
-    asobi_mock:expect(seki, check, fun
+    stunt:expect(seki, check, fun
         (asobi_script_log_limiter, {"/nonexistent/path.lua", generate_world}) -> {allow, 1};
         (asobi_script_log_limiter, Other) -> error({unexpected_key, Other})
     end),

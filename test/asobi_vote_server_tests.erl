@@ -9,15 +9,15 @@
 %% --- Setup / Teardown ---
 
 setup() ->
-    asobi_mock:new(asobi_repo, [no_link]),
-    asobi_mock:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
-    asobi_mock:new(asobi_match_server, [no_link]),
-    asobi_mock:expect(asobi_match_server, broadcast_event, fun(_Pid, _Evt, _P) -> ok end),
+    stunt:new(asobi_repo, [no_link]),
+    stunt:expect(asobi_repo, insert, fun(_CS) -> {ok, #{}} end),
+    stunt:new(asobi_match_server, [no_link]),
+    stunt:expect(asobi_match_server, broadcast_event, fun(_Pid, _Evt, _P) -> ok end),
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(asobi_match_server),
-    asobi_mock:unload(asobi_repo),
+    stunt:unload(asobi_match_server),
+    stunt:unload(asobi_repo),
     ok.
 
 start_vote() ->

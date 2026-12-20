@@ -6,13 +6,13 @@
 %% against real export tables rather than a stub of function_exported/3.
 
 setup() ->
-    asobi_mock:new(join2_only, [non_strict, no_link]),
-    asobi_mock:expect(join2_only, join, fun(PlayerId, GS) -> {ok, GS#{joined => PlayerId}} end),
-    asobi_mock:new(join3_game, [non_strict, no_link]),
-    asobi_mock:expect(join3_game, join, fun(PlayerId, GS) ->
+    stunt:new(join2_only, [non_strict, no_link]),
+    stunt:expect(join2_only, join, fun(PlayerId, GS) -> {ok, GS#{joined => PlayerId}} end),
+    stunt:new(join3_game, [non_strict, no_link]),
+    stunt:expect(join3_game, join, fun(PlayerId, GS) ->
         {ok, GS#{via => join2, joined => PlayerId}}
     end),
-    asobi_mock:expect(join3_game, join, fun(PlayerId, Ctx, GS) ->
+    stunt:expect(join3_game, join, fun(PlayerId, Ctx, GS) ->
         case maps:get(~"code", Ctx, undefined) of
             ~"open-sesame" -> {ok, GS#{via => join3, joined => PlayerId}};
             _ -> {error, bad_code}
@@ -21,8 +21,8 @@ setup() ->
     ok.
 
 cleanup(_) ->
-    asobi_mock:unload(join3_game),
-    asobi_mock:unload(join2_only),
+    stunt:unload(join3_game),
+    stunt:unload(join2_only),
     ok.
 
 join_dispatch_test_() ->
