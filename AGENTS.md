@@ -138,8 +138,9 @@ change.
 
 EUnit (`*_tests.erl`), Common Test suites (`*_SUITE.erl`), and PropEr
 properties (`prop_*.erl`) live under `test/`. CT suites exercise the real
-Nova + Kura + Postgres stack, so `make db-up` first. Test-only deps (`meck`,
-`proper`, `nova_test`) are in the `test` profile. Always add or update tests
+Nova + Kura + Postgres stack, so `make db-up` first. Test-only deps (`jhn_stdlib`,
+`proper`, `nova_test`) are in the `test` profile. Mock with `asobi_mock`
+(`test/asobi_mock.erl`, over `jhn_shadow`), not meck. Always add or update tests
 alongside code changes.
 
 ## Git and PRs

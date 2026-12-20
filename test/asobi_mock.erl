@@ -24,7 +24,8 @@ new(Mod, Opts) ->
     case code:ensure_loaded(Mod) of
         {module, Mod} ->
             ok = keep_cover(Mod),
-            ok = jhn_shadow:hide(Mod, ?MODULE, all);
+            ok = jhn_shadow:hide(Mod, ?MODULE, all),
+            original(Mod);
         {error, _} ->
             true = ets:insert(?TABLE, {{Mod, fake}, true}),
             build(Mod, [])
@@ -178,6 +179,31 @@ mocked(Mod) ->
         true -> ok;
         false -> new(Mod, [passthrough])
     end.
+
+original(Mod) ->
+    Hidden = hidden(Mod),
+    Binary =
+        case ets:lookup(?TABLE, {compiled, Mod}) of
+            [{_, Cached}] when is_binary(Cached) ->
+                Cached;
+            [] ->
+                Compiled = compiled(Mod, Hidden),
+                true = ets:insert(?TABLE, {{compiled, Mod}, Compiled}),
+                Compiled
+        end,
+    {module, Hidden} = code:load_binary(Hidden, "jhn_shadow hidden module", Binary),
+    ok.
+
+compiled(Mod, Hidden) ->
+    {Mod, Beam, _File} = code:get_object_code(Mod),
+    {ok, {Mod, [{abstract_code, {raw_abstract_v1, Forms}}]}} =
+        beam_lib:chunks(Beam, [abstract_code]),
+    Renamed = [renamed(Form, Hidden) || Form <- Forms],
+    {ok, Hidden, Binary} = compile:forms(Renamed, [binary, return_errors]),
+    Binary.
+
+renamed({attribute, Anno, module, _}, Hidden) -> {attribute, Anno, module, Hidden};
+renamed(Form, _Hidden) -> Form.
 
 flag(Mod, Key) ->
     ets:lookup(?TABLE, {Mod, Key}) =:= [{{Mod, Key}, true}].

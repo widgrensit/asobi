@@ -287,18 +287,18 @@ create_player_retries_on_username_collision(Config) ->
     {ok, _} = asobi_repo:insert(ExistingCS),
 
     Counter = counters:new(1, []),
-    meck:new(asobi_id, [passthrough]),
-    meck:expect(asobi_id, rand_suffix, fun
+    asobi_mock:new(asobi_id, [passthrough]),
+    asobi_mock:expect(asobi_id, rand_suffix, fun
         (4) ->
             case counters:get(Counter, 1) of
                 0 ->
                     counters:add(Counter, 1, 1),
                     CollisionRand;
                 _ ->
-                    meck:passthrough([4])
+                    asobi_mock:passthrough([4])
             end;
         (N) ->
-            meck:passthrough([N])
+            asobi_mock:passthrough([N])
     end),
     try
         Claims = #{provider_uid => ProviderUid, provider_display_name => undefined},
@@ -306,7 +306,7 @@ create_player_retries_on_username_collision(Config) ->
             asobi_oauth_controller:create_player_with_identity(~"discord", Claims),
         ?assertNotEqual(CollisionUsername, Username)
     after
-        meck:unload(asobi_id)
+        asobi_mock:unload(asobi_id)
     end,
     Config.
 
@@ -314,20 +314,20 @@ create_player_retries_on_username_collision(Config) ->
 %% format/length validation) must 500 immediately rather than burn all 3
 %% retry attempts on a failure retrying can never fix.
 create_player_no_retry_on_non_unique_username_error(Config) ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, insert, fun
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, insert, fun
         (#kura_changeset{schema = asobi_player} = CS) ->
             {error, kura_changeset:add_error(CS, username, ~"is reserved")};
         (CS) ->
-            meck:passthrough([CS])
+            asobi_mock:passthrough([CS])
     end),
     try
         Claims = #{provider_uid => ~"reserved_uid", provider_display_name => undefined},
         {asobi_error, ~"auth.registration_failed"} =
             asobi_oauth_controller:create_player_with_identity(~"discord", Claims),
-        ?assertEqual(1, meck:num_calls(asobi_repo, insert, '_'))
+        ?assertEqual(1, asobi_mock:num_calls(asobi_repo, insert, '_'))
     after
-        meck:unload(asobi_repo)
+        asobi_mock:unload(asobi_repo)
     end,
     Config.
 
@@ -342,17 +342,17 @@ create_player_no_retry_on_non_unique_username_error(Config) ->
 %% returns, so this can't pass by tautology (asobi#241 security review, M3).
 create_player_deletes_orphan_on_identity_race_loss(Config) ->
     Self = self(),
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, insert, fun
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, insert, fun
         (#kura_changeset{schema = asobi_player_identity} = CS) ->
             {error, kura_changeset:add_error(CS, provider_uid, ~"has already been taken")};
         (#kura_changeset{schema = asobi_player} = CS) ->
-            {ok, Player} = meck:passthrough([CS]),
+            {ok, Player} = asobi_mock:passthrough([CS]),
             true = is_map(Player),
             Self ! {created, maps:get(id, Player)},
             {ok, Player};
         (CS) ->
-            meck:passthrough([CS])
+            asobi_mock:passthrough([CS])
     end),
     try
         ProviderUid = asobi_test_helpers:unique_id(~"race_uid"),
@@ -368,7 +368,7 @@ create_player_deletes_orphan_on_identity_race_loss(Config) ->
             end,
         ?assertEqual({error, not_found}, asobi_repo:get(asobi_player, PlayerId))
     after
-        meck:unload(asobi_repo)
+        asobi_mock:unload(asobi_repo)
     end,
     Config.
 
@@ -376,12 +376,12 @@ create_player_deletes_orphan_on_identity_race_loss(Config) ->
 %% race (e.g. a validation error on another field) must not be misreported as
 %% already_registering - it logs and returns 500.
 create_player_identity_insert_real_failure_returns_500(Config) ->
-    meck:new(asobi_repo, [passthrough]),
-    meck:expect(asobi_repo, insert, fun
+    asobi_mock:new(asobi_repo, [passthrough]),
+    asobi_mock:expect(asobi_repo, insert, fun
         (#kura_changeset{schema = asobi_player_identity} = CS) ->
             {error, kura_changeset:add_error(CS, provider_email, ~"is invalid")};
         (CS) ->
-            meck:passthrough([CS])
+            asobi_mock:passthrough([CS])
     end),
     try
         ProviderUid = asobi_test_helpers:unique_id(~"real_failure_uid"),
@@ -395,6 +395,6 @@ create_player_identity_insert_real_failure_returns_500(Config) ->
             asobi_oauth_controller:create_player_with_identity(~"discord", Claims)
         )
     after
-        meck:unload(asobi_repo)
+        asobi_mock:unload(asobi_repo)
     end,
     Config.
