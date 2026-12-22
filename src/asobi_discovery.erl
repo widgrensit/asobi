@@ -15,10 +15,11 @@ ceiling. The 500ms cache in front of this is a hard ceiling of two
 refreshes per second regardless of load. See `asobi_world_lobby`.
 """.
 
--export([enumerate/3, cache_lookup/2]).
+-export([enumerate/3, cache_lookup/2, info_call_timeout/0]).
 
 -define(PG_SCOPE, nova_scope).
 -define(LIST_CACHE_TAB, asobi_world_lobby_cache).
+-define(DEFAULT_INFO_CALL_TIMEOUT_MS, 5000).
 
 -doc """
 List live `ServerMod` processes whose info satisfies `FilterFun`, each as
@@ -60,6 +61,20 @@ enumerate(ServerMod, Filters, FilterFun) ->
         end,
         Pids
     ).
+
+-doc """
+How long a caller waits for a match or world to answer `get_info/1,2`:
+`asobi.info_call_timeout_ms`, from 100 to 60000, and 5000 when unset or out of
+range. A server that does not answer in time is skipped by `enumerate/3`. With
+no bound, one match that stopped answering held `asobi_world_lobby_server`,
+which serves every `find_or_create`, for good.
+""".
+-spec info_call_timeout() -> pos_integer().
+info_call_timeout() ->
+    case application:get_env(asobi, info_call_timeout_ms) of
+        {ok, Ms} when is_integer(Ms), Ms >= 100, Ms =< 60000 -> Ms;
+        _ -> ?DEFAULT_INFO_CALL_TIMEOUT_MS
+    end.
 
 -doc """
 Read a cached listing, or `miss` if absent or expired.

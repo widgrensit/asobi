@@ -92,6 +92,8 @@ match_lobby_test_() ->
         {"find_or_create refuses an unconfigured mode (#482)", fun foc_refuses_unknown_mode/0},
         {"find_or_create refuses past the global match cap (#482)", fun foc_respects_cap/0},
         {"concurrent find_or_create callers land in ONE match (#482)", fun foc_is_serialized/0},
+        {"a match that does not answer does not stop find_or_create",
+            fun foc_skips_a_match_that_does_not_answer/0},
         {"matches are unlisted by default", fun unlisted_by_default/0},
         {"listed => true opts a match into discovery", fun listed_opts_in/0},
         {"listing drops the roster and the flag", fun listing_drops_roster/0},
@@ -256,6 +258,33 @@ foc_mode2(Mode, Extra) ->
 
 restore_modes({ok, P}) -> application:set_env(asobi, game_modes, P);
 restore_modes(undefined) -> application:unset_env(asobi, game_modes).
+
+%% A match that stopped answering is skipped once `info_call_timeout_ms` has
+%% passed. Before, the listing waited on it forever inside
+%% asobi_world_lobby_server, so every later find_or_create timed out as well.
+foc_skips_a_match_that_does_not_answer() ->
+    Prev = foc_mode(~"foc_stuck", #{}),
+    application:set_env(asobi, info_call_timeout_ms, 100),
+    Stuck = spawn(fun() ->
+        receive
+            never -> ok
+        end
+    end),
+    ok = pg:join(nova_scope, {asobi_match_server, ~"foc_stuck_match"}, Stuck),
+    try
+        {Micros, {ok, Pid, _}} = timer:tc(fun() ->
+            asobi_match_lobby:find_or_create(~"foc_stuck", ~"p1")
+        end),
+        ?assertNotEqual(Stuck, Pid),
+        ?assert(Micros < 2000000),
+        {ok, Again, _} = asobi_match_lobby:find_or_create(~"foc_stuck", ~"p2"),
+        ?assertEqual(Pid, Again),
+        stop_match(Pid)
+    after
+        exit(Stuck, kill),
+        application:unset_env(asobi, info_call_timeout_ms),
+        restore_modes(Prev)
+    end.
 
 foc_spawns_when_none() ->
     Prev = foc_mode(~"foc_a", #{}),

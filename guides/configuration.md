@@ -224,6 +224,17 @@ The queue and its tickets live in this node's own process. Players queuing
 against different nodes never match each other - see
 [Clustering](clustering.md).
 
+## Listing calls
+
+```erlang
+{info_call_timeout_ms, 5000}   %% ms, from 100 to 60000 (default 5000)
+```
+
+How long a listing, `match.find_or_create` or `world.find_or_create`, or a
+`get_info` waits for one match or world server to answer. One that does not
+answer in time is left out of the listing, so a stuck match cannot hold up
+the lobby for everyone. A value out of range is ignored.
+
 ## Sessions
 
 Nothing to configure. Access tokens last 60 minutes and refresh tokens 30 days,

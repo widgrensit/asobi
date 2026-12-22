@@ -201,14 +201,14 @@ post_tick(Pid, TickN) ->
 
 -spec get_info(pid()) -> map().
 get_info(Pid) ->
-    case gen_statem:call(Pid, get_info) of
+    case gen_statem:call(Pid, get_info, asobi_discovery:info_call_timeout()) of
         M when is_map(M) -> M
     end.
 
 %% asobi#194: skips the roster; see asobi_discovery:enumerate/3's doc.
 -spec get_info(pid(), listing) -> map().
 get_info(Pid, listing) ->
-    case gen_statem:call(Pid, {get_info, listing}) of
+    case gen_statem:call(Pid, {get_info, listing}, asobi_discovery:info_call_timeout()) of
         M when is_map(M) -> M
     end.
 

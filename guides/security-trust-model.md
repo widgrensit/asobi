@@ -141,9 +141,12 @@ event. Input arrives as a cast and is queued; the queue is drained inside the ti
 by `apply_inputs/3` in `asobi_match_server` and in `asobi_zone`. There is no
 `gen_server:call` behind it and no call timeout to trip. A
 `while true do end` inside `handle_input` therefore hangs the match or
-zone process indefinitely: the tick stops, no supervisor restart happens, and
-every later call against that process times out in its own caller. Blast radius
-is one match or one zone. Recovery is manual.
+zone process indefinitely: the tick stops and no supervisor restart happens.
+A `get_info` call against it times out after `asobi.info_call_timeout_ms` (5000
+by default), so listings and `find_or_create` skip the match and go on. Other
+calls into a match or world server, such as `join`, `reconnect` and votes,
+still wait on it with no timeout, holding the player's socket. Blast radius is
+one match or one zone and the players who call into it. Recovery is manual.
 
 `handle_effects/2` is unbudgeted for the same reason and is batched for it: one
 spawn per effect would pay the marshalling cost on every projectile. It matters
