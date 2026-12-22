@@ -199,10 +199,15 @@ What you can do:
    probe to point it at.
 2. Wait long enough for players to reconnect elsewhere. You are choosing this
    number, not asobi.
-3. Stop the node. On shutdown, `/ready` flips to 503 and the node waits
-   `shutdown_delay` (5s in the shipped production config) before tearing down
-   the database pool. That is a load-balancer drain window, not a
-   match-length one.
+3. Stop the node. On shutdown, while asobi is still running, `/ready` flips
+   to 503 and the node waits Nova's `shutdown_delay` (5s in the shipped
+   production config) so the load balancer stops sending traffic. Nova then
+   stops accepting connections, asks keep-alive clients to close for
+   `shutdown_close_window` (6s by default) and gives the rest
+   `shutdown_drain_timeout` (15s by default) before closing them, websockets
+   included. Only then does asobi stop and the database pool go down. Allow
+   about 30s for this in your orchestrator's stop grace period. That is a
+   connection drain window, not a match-length one.
 
 Matches and worlds still running on the node die with it, however long you
 wait. Plan rolling restarts for a quiet window, or keep modes short enough that

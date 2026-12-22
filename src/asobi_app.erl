@@ -1,7 +1,7 @@
 -module(asobi_app).
 -behaviour(application).
 
--export([start/2, stop/1]).
+-export([start/2, prep_stop/1, stop/1]).
 
 -include_lib("kernel/include/logger.hrl").
 
@@ -105,6 +105,23 @@ report_extensions() ->
      || #{name := Name, app := App, extension_version := Version} <- asobi_extensions:resolve()
     ],
     logger:notice(#{msg => ~"extensions_resolved", extensions => Extensions}).
+
+%% OTP stops asobi before the applications it depends on, nova_resilience and
+%% nova included, so their own shutdown steps run once asobi's tree is gone and
+%% every request in that window fails. Taking the node out of rotation and
+%% draining the listeners here keeps asobi serving until its connections close.
+%% Only on node shutdown: `nova:drain/0` leaves the listeners stopped, which
+%% would break a suite that stops and restarts asobi.
+-spec prep_stop(term()) -> term().
+prep_stop(State) ->
+    case init:get_status() of
+        {stopping, _} ->
+            ok = nova_resilience_gate:mark_not_ready(),
+            ok = nova:drain();
+        _ ->
+            ok
+    end,
+    State.
 
 -spec stop(term()) -> ok.
 stop(_State) ->
