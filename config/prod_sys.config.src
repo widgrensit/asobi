@@ -22,6 +22,7 @@
         }},
         {dev_mode, false},
         {bootstrap_application, asobi},
+        {shutdown_delay, 5000},
         {json_lib, json},
         {plugins, [
             %% H2 (2026-05-19): cap HTTP body size before nova_request_plugin
@@ -89,7 +90,7 @@
         {gate_enabled, true},
         {gate_timeout, 30000},
         {health_prefix, ~""},
-        {shutdown_delay, 5000},
+        {shutdown_delay, 0},
         {shutdown_drain_timeout, 15000}
     ]},
     {shigoto, [
