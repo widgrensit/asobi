@@ -89,8 +89,8 @@ register_limiter(Group, DefaultOpts, Configured) ->
     ok.
 
 %% `rate_limits` is operator-supplied, so the merge is checked rather than
-%% handed to seki as-is: `limit => 0` reaches seki's registry as a division by
-%% zero at register time, and that registry owns every limiter on the node.
+%% handed to seki as-is: seki rejects an invalid limit such as `limit => 0` at
+%% register time, which would leave the group with no limiter at all.
 %%
 %% Rejection is logged, not silent - an operator who asked for something and
 %% got asobi's defaults has to be able to find out. `backend`/`backend_opts`
