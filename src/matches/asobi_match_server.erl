@@ -93,7 +93,7 @@ handle_input(Pid, PlayerId, Input) ->
 
 -spec get_info(pid()) -> map().
 get_info(Pid) ->
-    case gen_statem:call(Pid, get_info) of
+    case gen_statem:call(Pid, get_info, asobi_discovery:info_call_timeout()) of
         Info when is_map(Info) -> Info;
         _ -> #{}
     end.
@@ -101,7 +101,7 @@ get_info(Pid) ->
 %% asobi#194: mirrors asobi_world_server:get_info/2; see asobi_discovery's doc.
 -spec get_info(pid(), listing) -> map().
 get_info(Pid, listing) ->
-    case gen_statem:call(Pid, {get_info, listing}) of
+    case gen_statem:call(Pid, {get_info, listing}, asobi_discovery:info_call_timeout()) of
         Info when is_map(Info) -> Info;
         _ -> #{}
     end.
