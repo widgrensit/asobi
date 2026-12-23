@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: Taure/erlang-ci/.github/workflows/ci.yml@v2.5.1
+    uses: Taure/erlang-ci/.github/workflows/ci.yml@v2.11.0
     permissions:
       contents: write
       pull-requests: write
@@ -30,6 +30,7 @@ jobs:
       # otp-matrix (else it falls back to the otp-version default of 28).
       otp-matrix: '["29.2.1"]'
       enable-audit: true
+      audit-provenance: true
       enable-ct: true
       enable-coverage: true
       enable-elp-lint: true
