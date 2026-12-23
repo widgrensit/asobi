@@ -16,9 +16,9 @@ per-player check runs first, so an already-denied player never spends any
 of the global budget.
 
 A throttle is a cost control, not a security control, so any failure to
-check either limiter - not registered, seki not started, or a bad `limit`/
-`window` override reaching `seki:check/2`'s arithmetic (e.g. `limit => 0`) -
-fails open rather than crashing the caller. This is checked from inside a
+check either limiter - not registered (seki rejected its options), seki not
+started, or any error raised by `seki:check/2` - fails open rather than
+crashing the caller. This is checked from inside a
 zone's tick handler, and an uncaught error there crash-loops the zone
 (`asobi_zone_sup` is `simple_one_for_one`) and, once restarts exceed its
 intensity, the whole world instance (`asobi_world_instance` is

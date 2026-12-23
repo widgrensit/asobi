@@ -12,19 +12,18 @@ unregistered_limiter_fails_open_test() ->
     ?assert(asobi_rehome_limiter:allow(~"p1")).
 
 %% `limit => 0` is a natural way to try to express "never allow" in
-%% rate_limits config. It registers cleanly but seki:check/2 then raises
-%% badarith on the first check (division by Limit). The ?assertError pins
-%% *why* the wide catch is needed - if this ever narrows back to a specific
-%% error pattern, this fails loudly instead of quietly passing.
+%% rate_limits config. seki before 0.6 registered it and then raised badarith
+%% on the first check; seki 0.6 refuses it at registration. Either way the
+%% limiter is unusable, and allow/1 has to fail open.
 zero_limit_fails_open_test() ->
     {ok, _} = application:ensure_all_started(seki),
     %% Delete first: seki:new_limiter/2 returns {error, already_registered}
-    %% rather than raising if another test in this run already registered
-    %% this name with different options - catch alone would not surface
-    %% that, and this test's limit => 0 would silently not take effect.
+    %% if another test in this run already registered this name.
     catch seki:delete_limiter(asobi_rehome_limiter),
-    ok = seki:new_limiter(asobi_rehome_limiter, #{
-        algorithm => sliding_window, limit => 0, window => 1000
-    }),
-    ?assertError(badarith, seki:check(asobi_rehome_limiter, ~"p1")),
+    ?assertEqual(
+        {error, {invalid_option, limit}},
+        seki:new_limiter(asobi_rehome_limiter, #{
+            algorithm => sliding_window, limit => 0, window => 1000
+        })
+    ),
     ?assert(asobi_rehome_limiter:allow(~"p1")).
