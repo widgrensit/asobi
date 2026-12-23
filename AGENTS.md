@@ -70,7 +70,7 @@ wired in CI.
 
 ## Conventions
 
-- **OTP 29.0.2**, rebar `3.28.0` (pinned in `.tool-versions`). `rebar3` only,
+- **OTP 29.2.1**, rebar `3.28.0` (pinned in `.tool-versions`). `rebar3` only,
   never raw `erl`.
 - `~"..."` sigil for binaries, never `<<"...">>`.
 - No `lists:foldl/foldr` - list comprehensions + `maps:from_list`, or explicit
