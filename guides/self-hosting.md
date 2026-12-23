@@ -10,7 +10,7 @@ because that is the question every operator hits in the first week.
 
 ## Requirements
 
-- **Erlang/OTP 29.** The image is built on `erlang:29.0.4-slim`, and 29 is the
+- **Erlang/OTP 29.** The image is built on `erlang:29.2.1-slim`, and 29 is the
   only entry in the CI test matrix (`.github/workflows/ci.yml`). Nothing older
   is tested.
 - **PostgreSQL 17.** Every compose file in this repository runs `postgres:17`.

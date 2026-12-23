@@ -1,4 +1,4 @@
-FROM erlang:29.2.0-slim AS builder
+FROM erlang:29.2.1-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git ca-certificates curl && \
@@ -62,7 +62,7 @@ ENTRYPOINT ["tini", "--"]
 CMD ["bin/asobi_dgram", "foreground"]
 
 # --- Runtime ---
-# Must match the builder's Debian release (erlang:28.4.2-slim is trixie-based)
+# Must match the builder's Debian release (erlang:29.2.1-slim is trixie-based)
 # so the linked-against GLIBC matches at runtime.
 FROM debian:trixie-slim
 
