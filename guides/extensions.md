@@ -73,7 +73,7 @@ right answer and when `rpc/0` is.
 ## What you declare
 
 ```erlang
--module(asobi_quests_extension).
+%% asobi_quests_extension.erl
 -behaviour(asobi_extension).
 -export([info/0, requires/0, rpc/0, lua/0, sup/0, owns/0, codes/0, ops/0,
          erase_player/1, export_player/1]).
@@ -579,7 +579,7 @@ them; and matches and worlds do not migrate between nodes. See
 
 ## Boot order and readiness
 
-The route table compiles during Nova's boot, inside `nova_sup:init/1`;
+The route table compiles during Nova's boot, inside `nova_sup`'s `init`;
 migrations run afterwards, from `asobi_app:start/2`. An extension endpoint is
 therefore reachable before its tables exist, so both seams fail closed until
 migrations finish: every RPC call and every ops action answers `not_ready`

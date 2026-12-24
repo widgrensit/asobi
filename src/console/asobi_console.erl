@@ -19,7 +19,7 @@ derived from the build manifest - the entry chunk, its stylesheets, and the
 assets it references - and each file is read into a map keyed by its own
 basename before the first request is answered. A request names a key that is
 in the map or gets a 404, so there is no traversal primitive to get wrong.
-That is worth the indirection: `nova_file_controller:get_dir/1` joins wildcard
+That is worth the indirection: `nova_file_controller`'s `get_dir` joins wildcard
 path segments with no dot-segment check, and this is the shape that has no
 wildcard to join.
 
