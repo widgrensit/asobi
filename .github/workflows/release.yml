@@ -15,14 +15,14 @@ concurrency:
 
 jobs:
   release:
-    uses: Taure/erlang-ci/.github/workflows/release.yml@v2.11.0
+    uses: Taure/erlang-ci/.github/workflows/release.yml@v2.15.2
     permissions:
       contents: write
 
   hex-publish:
     needs: release
     if: needs.release.outputs.released == 'true'
-    uses: Taure/erlang-ci/.github/workflows/hex-publish.yml@v2.11.0
+    uses: Taure/erlang-ci/.github/workflows/hex-publish.yml@v2.15.2
     permissions:
       contents: read
       id-token: write
@@ -32,7 +32,7 @@ jobs:
   hex-provenance:
     needs: [release, hex-publish]
     if: needs.release.outputs.released == 'true'
-    uses: Taure/erlang-ci/.github/workflows/hex-provenance.yml@v2.11.2
+    uses: Taure/erlang-ci/.github/workflows/hex-provenance.yml@v2.15.2
     permissions:
       contents: read
       id-token: write
