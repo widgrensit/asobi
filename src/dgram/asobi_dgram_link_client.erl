@@ -41,6 +41,7 @@ TCP.
 %% the line that says so.
 -define(DIAL_LOG_INTERVAL_MS, 60_000).
 
+-doc "The link client's state: the gateway socket, if connected, and its receive buffer.".
 -type state() :: #{
     socket := gen_tcp:socket() | undefined,
     buffer := binary(),
@@ -56,6 +57,7 @@ datagram plane simply does not exist for this deployment.
 -spec enabled() -> boolean().
 enabled() -> gateway() =/= undefined.
 
+-doc "Starts the link client, registered locally as `asobi_dgram_link_client`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -114,13 +116,16 @@ unregister(ConnId) ->
 
 %% --- gen_server ---
 
+-doc false.
 -spec init([]) -> {ok, state()}.
 init([]) ->
     self() ! connect,
     {ok, #{socket => undefined, buffer => <<>>, dial_logged_at => undefined}}.
 
+-doc "A call the link client handles.".
 -type request() :: connected | {send, asobi_dgram_link:message()}.
 
+-doc false.
 -spec handle_call(request(), gen_server:from(), state()) -> {reply, term(), state()}.
 handle_call(connected, _From, #{socket := Socket} = State) ->
     {reply, Socket =/= undefined, State};
@@ -136,8 +141,10 @@ handle_call({send, Msg}, _From, #{socket := Socket} = State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
+-doc "A cast the link client handles.".
 -type cast() :: {send, asobi_dgram_link:message()}.
 
+-doc false.
 -spec handle_cast(cast(), state()) -> {noreply, state()}.
 handle_cast({send, _Msg}, #{socket := undefined} = State) ->
     {noreply, State};
@@ -149,6 +156,7 @@ handle_cast({send, Msg}, #{socket := Socket} = State) when Socket =/= undefined 
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), state()) -> {noreply, state()}.
 handle_info(connect, State) ->
     {noreply, connect(State)};
@@ -162,6 +170,7 @@ handle_info({tcp_closed, Socket}, #{socket := Socket} = State) ->
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-doc false.
 -spec terminate(term(), state()) -> ok.
 terminate(_Reason, #{socket := undefined}) -> ok;
 terminate(_Reason, #{socket := Socket}) -> gen_tcp:close(Socket).

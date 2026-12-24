@@ -44,6 +44,7 @@ metric labels.
 %% ETS.
 -define(MIRROR, asobi_dgram_conns).
 
+-doc "One issued credential, keyed by `conn_id`.".
 -type mint() :: #{
     conn_id := non_neg_integer(),
     player_id := binary(),
@@ -52,12 +53,15 @@ metric labels.
     expires_at := integer()
 }.
 
+-doc "A call the mint handles.".
 -type request() ::
     {open, binary(), pid(), binary()}
     | {player_of, non_neg_integer()}.
 
+-doc "The mint's state: live mints by `conn_id` and the current epoch.".
 -type state() :: #{by_conn := #{non_neg_integer() => mint()}, epoch := 0..65535}.
 
+-doc "Starts the mint, registered locally as `asobi_dgram_mint`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -131,6 +135,7 @@ player_of(ConnId) ->
 
 %% --- gen_server ---
 
+-doc false.
 -spec init([]) -> {ok, state()}.
 init([]) ->
     _ = ets:new(?MIRROR, [named_table, protected, {read_concurrency, true}]),
@@ -140,6 +145,7 @@ init([]) ->
     %% quietly served against a table that no longer knows it.
     {ok, #{by_conn => #{}, epoch => rand_epoch()}}.
 
+-doc false.
 -spec handle_call(request(), gen_server:from(), state()) -> {reply, term(), state()}.
 handle_call(
     {open, PlayerId, SessionPid, Wire}, _From, #{by_conn := ByConn, epoch := Epoch} = State
@@ -203,6 +209,7 @@ handle_call({player_of, ConnId}, _From, #{by_conn := ByConn} = State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
+-doc false.
 -spec handle_cast({close, non_neg_integer()}, state()) -> {noreply, state()}.
 handle_cast({close, ConnId}, #{by_conn := ByConn} = State) when is_integer(ConnId) ->
     ok = asobi_dgram_link_client:unregister(ConnId),
@@ -211,6 +218,7 @@ handle_cast({close, ConnId}, #{by_conn := ByConn} = State) when is_integer(ConnI
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), state()) -> {noreply, state()}.
 handle_info(sweep, #{by_conn := ByConn} = State) ->
     _ = erlang:send_after(?TTL_MS, self(), sweep),
