@@ -1,4 +1,10 @@
 -module(asobi_match_record).
+
+-moduledoc """
+Kura schema for the `match_records` table: one row per finished match, with
+its mode, status, players, result, metadata and start and finish times.
+Written by `m:asobi_match_server` when a match finishes.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -21,9 +27,11 @@ to_timestamp(undefined) ->
 to_timestamp(Millis) when is_integer(Millis) ->
     calendar:system_time_to_universal_time(Millis, millisecond).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"match_records".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -38,12 +46,15 @@ fields() ->
         #kura_field{name = inserted_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() -> [].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [

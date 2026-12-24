@@ -64,10 +64,23 @@ the place to put callback hardening.
 
 %% --- Public API ---
 
+-doc """
+Starts a match server. `Config` needs `game_module` and may set `game_config`,
+`match_id`, `mode`, `tick_rate` (ms per tick, default 100),
+`waiting_timeout` (ms, default 60000), `min_players` (default 2),
+`max_players` (default 10), `listed`, `veto_tokens_per_player`,
+`frustration_bonus` and `reconnect` (an `t:asobi_reconnect:policy/0`).
+Normally called through `asobi_match_sup:start_match/1`.
+""".
 -spec start_link(map()) -> gen_statem:start_ret().
 start_link(Config) ->
     gen_statem:start_link(?MODULE, Config, []).
 
+-doc """
+Adds a player to the match. Same as `join/3` with an empty join context.
+Returns `{error, match_full}` or `{error, match_locked}` when the match
+cannot take the player, or the error the game module's `join` returns.
+""".
 -spec join(pid(), binary()) -> ok | {error, term()}.
 join(Pid, PlayerId) ->
     join(Pid, PlayerId, #{}).
@@ -83,14 +96,25 @@ join(Pid, PlayerId, Ctx) when is_map(Ctx) ->
         {error, _} = Err -> Err
     end.
 
+-doc "Removes a player from the match. Asynchronous.".
 -spec leave(pid(), binary()) -> ok.
 leave(Pid, PlayerId) ->
     gen_statem:cast(Pid, {leave, PlayerId}).
 
+-doc """
+Queues a player's input for the game module's `handle_input/3`, applied on
+the next tick. Input sent before the match starts or while it is paused is
+dropped.
+""".
 -spec handle_input(pid(), binary(), map()) -> ok.
 handle_input(Pid, PlayerId, Input) ->
     gen_statem:cast(Pid, {input, PlayerId, Input}).
 
+-doc """
+A map describing the match: id, status, mode, player count, the `players`
+roster, `max_players`, `listed`, `joinable` and, if the game has phases, the
+phase info. Returns an empty map if the reply is not a map.
+""".
 -spec get_info(pid()) -> map().
 get_info(Pid) ->
     case gen_statem:call(Pid, get_info, asobi_discovery:info_call_timeout()) of
@@ -99,6 +123,7 @@ get_info(Pid) ->
     end.
 
 %% asobi#194: mirrors asobi_world_server:get_info/2; see asobi_discovery's doc.
+-doc "`get_info/1` without the `players` roster, for listings.".
 -spec get_info(pid(), listing) -> map().
 get_info(Pid, listing) ->
     case gen_statem:call(Pid, {get_info, listing}, asobi_discovery:info_call_timeout()) of
@@ -106,6 +131,10 @@ get_info(Pid, listing) ->
         _ -> #{}
     end.
 
+-doc """
+Pauses a running match. Returns `{error, already_paused}` if it is paused
+already.
+""".
 -spec pause(pid()) -> ok | {error, term()}.
 pause(Pid) ->
     case gen_statem:call(Pid, pause) of
@@ -113,6 +142,7 @@ pause(Pid) ->
         {error, _} = Err -> Err
     end.
 
+-doc "Resumes a paused match. Returns `{error, not_paused}` if it is running.".
 -spec resume(pid()) -> ok | {error, term()}.
 resume(Pid) ->
     case gen_statem:call(Pid, resume) of
@@ -120,10 +150,19 @@ resume(Pid) ->
         {error, _} = Err -> Err
     end.
 
+-doc """
+Cancels the match. A running or paused match finishes with status
+`cancelled`; a match still waiting for players stops.
+""".
 -spec cancel(pid()) -> ok.
 cancel(Pid) ->
     gen_statem:cast(Pid, cancel).
 
+-doc """
+Reattaches a returning player to the match under its reconnect policy,
+monitoring their new session. Returns `{error, no_reconnect_policy}`,
+`{error, not_in_match}` or `{error, no_live_session}` when it cannot.
+""".
 -spec reconnect(pid(), binary()) -> ok | {error, term()}.
 reconnect(Pid, PlayerId) when is_binary(PlayerId) ->
     case gen_statem:call(Pid, {reconnect, PlayerId}) of
@@ -131,6 +170,12 @@ reconnect(Pid, PlayerId) when is_binary(PlayerId) ->
         {error, _} = Err -> Err
     end.
 
+-doc """
+Starts a vote among the match's players (see `m:asobi_vote_server`), with
+each player's weight raised by their frustration from earlier lost votes.
+Only a running match takes votes; otherwise it returns
+`{error, match_not_started}` or `{error, match_paused}`.
+""".
 -spec start_vote(pid(), map()) -> {ok, pid()} | {error, term()}.
 start_vote(Pid, VoteConfig) ->
     case gen_statem:call(Pid, {start_vote, VoteConfig}) of
@@ -138,13 +183,21 @@ start_vote(Pid, VoteConfig) ->
         {error, _} = Err -> Err
     end.
 
--spec cast_vote(pid(), binary(), binary(), binary()) -> ok | {error, term()}.
+-doc """
+Casts `PlayerId`'s vote in an active vote. `OptionId` is one option id, or a
+list of them for approval and ranked votes.
+""".
+-spec cast_vote(pid(), binary(), binary(), binary() | [binary()]) -> ok | {error, term()}.
 cast_vote(Pid, PlayerId, VoteId, OptionId) ->
     case gen_statem:call(Pid, {cast_vote, PlayerId, VoteId, OptionId}) of
         ok -> ok;
         {error, _} = Err -> Err
     end.
 
+-doc """
+Spends one of `PlayerId`'s veto tokens to veto an active vote. Returns
+`{error, no_veto_tokens}` or `{error, vote_not_found}` when it cannot.
+""".
 -spec use_veto(pid(), binary(), binary()) -> ok | {error, term()}.
 use_veto(Pid, PlayerId, VoteId) ->
     case gen_statem:call(Pid, {use_veto, PlayerId, VoteId}) of
@@ -152,6 +205,11 @@ use_veto(Pid, PlayerId, VoteId) ->
         {error, _} = Err -> Err
     end.
 
+-doc """
+Sends a custom event to every player in the match. A payload whose JSON
+encoding is over 64 KiB, or that cannot be encoded, is dropped with a
+warning. Asynchronous.
+""".
 -spec broadcast_event(pid(), atom() | binary(), map()) -> ok.
 broadcast_event(Pid, Event, Payload) ->
     gen_statem:cast(Pid, {broadcast_event, Event, Payload}).
@@ -191,6 +249,7 @@ waiting_seat(PlayerId) ->
     Held = pg:get_local_members(?PG_SCOPE, ?WAITING_SEAT(PlayerId)),
     [Pid || Pid <- Held, is_process_alive(Pid)] =/= [].
 
+-doc "Finds the match server for `MatchId` anywhere in the cluster.".
 -spec whereis(binary()) -> {ok, pid()} | error.
 whereis(MatchId) ->
     case pg:get_members(?PG_SCOPE, {asobi_match_server, MatchId}) of
@@ -200,12 +259,14 @@ whereis(MatchId) ->
 
 %% --- gen_statem callbacks ---
 
+-doc false.
 -spec callback_mode() -> gen_statem:callback_mode_result().
 callback_mode() -> [state_functions, state_enter].
 
 %% Checked before anything else: both values are first used as a state
 %% timeout, after the start has been acknowledged, where a bad one would crash
 %% the match on every restart and take the supervisor with it.
+-doc false.
 -spec init(map()) -> {ok, atom(), map()} | {stop, {bad_config, waiting_timeout | tick_rate}}.
 init(Config) ->
     WaitingTimeout = maps:get(waiting_timeout, Config, ?WAITING_TIMEOUT),
@@ -297,6 +358,7 @@ init(Config, WaitingTimeout) ->
 -spec waiting(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 %% Read with a default: a state backed up before the key existed has none.
+-doc false.
 waiting(enter, _OldState, State) ->
     Timeout = maps:get(waiting_timeout, State, ?WAITING_TIMEOUT),
     {keep_state_and_data, [{state_timeout, Timeout, waiting_timeout}]};
@@ -368,6 +430,7 @@ waiting(cast, cancel, State) ->
 
 %% --- running state ---
 
+-doc false.
 -spec running(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 running(enter, OldState, #{tick_rate := TickRate, match_id := MatchId} = State) ->
@@ -572,6 +635,7 @@ running(cast, {set_joinable, Joinable}, State) ->
 
 %% --- paused state ---
 
+-doc false.
 -spec paused(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 paused(enter, _OldState, _State) ->
@@ -665,6 +729,7 @@ paused(_EventType, _Event, _State) ->
 
 %% --- finished state ---
 
+-doc false.
 -spec finished(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 finished(enter, _OldState, #{match_id := MatchId} = State) ->
@@ -704,6 +769,7 @@ finished({call, From}, _Request, _State) ->
 finished(_EventType, _Event, _State) ->
     keep_state_and_data.
 
+-doc false.
 -spec terminate(term(), atom(), map()) -> ok.
 terminate(normal, _StateName, #{match_id := MatchId}) ->
     clear_state_backup(MatchId),

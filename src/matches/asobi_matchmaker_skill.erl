@@ -1,18 +1,20 @@
 -module(asobi_matchmaker_skill).
 -behaviour(asobi_matchmaker_strategy).
 
--doc """
-Skill-based strategy — sorts by skill and pairs adjacent players
-within a configurable skill window that expands over wait time.
+-moduledoc """
+Skill-based strategy: sorts tickets by skill and groups adjacent players whose
+skill spread fits a window that widens the longer they wait. Skill is read
+from the ticket's `skill` property and defaults to 1000.
 
 Config keys:
-- match_size: players per match (default 2)
-- skill_window: initial skill difference allowed (default 200)
-- skill_expand_rate: window expansion per 5 seconds of wait (default 50)
+- `match_size`: players per match (default 2)
+- `skill_window`: initial skill difference allowed (default 200)
+- `skill_expand_rate`: window expansion per 5 seconds of wait (default 50)
 """.
 
 -export([match/2]).
 
+-doc false.
 -spec match([map()], map()) -> {[[map()]], [map()]}.
 match(Tickets, Config) ->
     Size = maps:get(match_size, Config, 2),

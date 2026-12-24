@@ -24,6 +24,10 @@ spawns a match, and pushes `match.matched` to each player. A single
 -define(MAX_SPAWN_ATTEMPTS, 3).
 -define(SNAPSHOT_TABLE, asobi_matchmaker_snapshot).
 
+-doc """
+The queue as returned by `snapshot/0`. `sampled_at` and `age_ms` are `null`
+before the first tick.
+""".
 -type snapshot() :: #{
     sampled_at := integer() | null,
     age_ms := non_neg_integer() | null,
@@ -31,6 +35,7 @@ spawns a match, and pushes `match.matched` to each player. A single
     modes := [mode_queue()]
 }.
 
+-doc "One mode's row in a `t:snapshot/0`.".
 -type mode_queue() :: #{
     mode := binary(),
     waiting := pos_integer(),
@@ -42,6 +47,7 @@ spawns a match, and pushes `match.matched` to each player. A single
     waiting := pos_integer(), oldest := integer(), submitted_sum := integer()
 }.
 
+-doc "Starts the matchmaker, registered locally as `asobi_matchmaker`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -75,6 +81,11 @@ add(PlayerId, Params) ->
 %% silent queue that only ever ends in `matchmaker_expired' after `max_wait'.
 %% `lua_runtime_unavailable' (a Lua mode in a release with no scripting runtime)
 %% is rejected here for the same reason: it can never spawn either.
+-doc """
+Whether `Mode` is a binary of at most 64 bytes that resolves to a game module.
+Used to reject an unknown mode before it is queued, since a ticket for it
+could never spawn a match.
+""".
 -spec known_mode(term()) -> boolean().
 known_mode(Mode) when is_binary(Mode), byte_size(Mode) =< 64 ->
     case asobi_game_modes:resolve_game_module(Mode) of
@@ -106,6 +117,7 @@ queue_meta(Mode, AlreadyQueued) ->
         _ -> Meta#{players_needed => null}
     end.
 
+-doc "Cancels a ticket. Only the player who owns it may remove it.".
 -spec remove(binary(), binary()) -> ok | {error, not_found | not_owner}.
 remove(PlayerId, TicketId) ->
     case gen_server:call(?MODULE, {remove, PlayerId, TicketId}) of
@@ -116,6 +128,10 @@ remove(PlayerId, TicketId) ->
 
 %% Ticket lookup is owner-scoped. F-8: previously any authenticated
 %% caller could read another player's mode/properties.
+-doc """
+Looks up a ticket owned by `PlayerId`. Returns `{error, not_owner}` for
+another player's ticket.
+""".
 -spec get_ticket(binary(), binary()) ->
     {ok, map()} | {error, not_found | not_owner}.
 get_ticket(PlayerId, TicketId) ->
@@ -127,6 +143,7 @@ get_ticket(PlayerId, TicketId) ->
 
 %% Legacy single-arg lookup — kept for callers that don't have a
 %% requester id (matchmaker tick path). Internal use only.
+-doc false.
 -spec get_ticket(binary()) -> {ok, map()} | {error, not_found}.
 get_ticket(TicketId) ->
     case gen_server:call(?MODULE, {get_ticket, TicketId}) of
@@ -134,6 +151,11 @@ get_ticket(TicketId) ->
         {error, not_found} -> {error, not_found}
     end.
 
+-doc """
+Queue statistics from the matchmaker process: the total ticket count, the
+count per mode and the age of the oldest ticket in milliseconds. Unlike
+`snapshot/0` this calls the process.
+""".
 -spec get_queue_stats() -> {ok, map()}.
 get_queue_stats() ->
     case gen_server:call(?MODULE, get_queue_stats) of
@@ -258,6 +280,7 @@ tally_ticket(#{mode := Mode, submitted_at := At}, Acc) when is_binary(Mode), is_
 tally_ticket(_Ticket, Acc) ->
     Acc.
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     ?SNAPSHOT_TABLE = ets:new(?SNAPSHOT_TABLE, [named_table, protected, {read_concurrency, true}]),
@@ -286,6 +309,7 @@ init([]) ->
         max_queue => MaxQueue
     }}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({add, PlayerId, Params}, _From, #{tickets := Tickets} = State) when
     is_binary(PlayerId), is_map(Params)
@@ -388,10 +412,12 @@ handle_call(get_queue_stats, _From, #{tickets := Tickets} = State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(tick, #{tickets := Tickets, tick_interval := Interval, max_wait := MaxWait} = State) ->
     Now = erlang:system_time(millisecond),
@@ -406,6 +432,7 @@ handle_info(tick, #{tickets := Tickets, tick_interval := Interval, max_wait := M
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, _State) ->
     ok.
