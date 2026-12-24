@@ -52,6 +52,10 @@ simply called from the entry point an in-process caller actually reaches.
 -spec sortable() -> asobi_ops_params:sort_allowlist().
 sortable() -> ?SORTABLE.
 
+-doc """
+The notifications query for `Params`: sorted (default most recently sent first)
+and filtered, or the rejected parameter.
+""".
 -spec query(asobi_ops_params:params()) ->
     {ok, #kura_query{}}
     | {error, {unknown_sort, binary()} | {unknown_order, binary()} | {invalid_filter, binary()}}.

@@ -26,6 +26,10 @@ a reading without a node name is a reading you cannot act on.
 
 -export([collect/0]).
 
+-doc """
+The response body for `GET /api/v1/ops/stats`: node name, online players,
+process, memory and scheduler figures.
+""".
 -spec collect() -> map().
 collect() ->
     Memory = erlang:memory(),

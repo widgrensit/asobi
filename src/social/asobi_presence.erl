@@ -48,7 +48,9 @@ clauses against the same named type rather than an ad-hoc guess.
 -define(PG_SCOPE, nova_scope).
 -define(BOT_GROUP(Id), {bot, Id}).
 
+-doc "The name of a match or world event.".
 -type event_name() :: atom() | binary().
+-doc "Every term `send/2` delivers, wrapped as `{asobi_message, message()}`.".
 -type message() ::
     {match_joined, pid()}
     | {match_left, pid()}
@@ -72,6 +74,7 @@ clauses against the same named type rather than an ad-hoc guess.
 
 -export_type([event_name/0, message/0]).
 
+-doc "Start the presence server, registered locally as `asobi_presence`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -104,11 +107,13 @@ track_bot(BotId, Pid) ->
 bot_pids(BotId) ->
     [Pid || Pid <- pg:get_members(?PG_SCOPE, ?BOT_GROUP(BotId)), is_pid(Pid)].
 
+-doc "Broadcast `player_offline` for a player whose session has ended.".
 -spec untrack(binary()) -> ok.
 untrack(PlayerId) ->
     nova_pubsub:broadcast(presence, ~"player_offline", #{player_id => PlayerId}),
     ok.
 
+-doc "Remove a bot process from delivery.".
 -spec untrack_bot(binary(), pid()) -> ok.
 untrack_bot(BotId, Pid) ->
     pg:leave(?PG_SCOPE, {player, BotId}, Pid),
@@ -119,11 +124,13 @@ untrack_bot(BotId, Pid) ->
 join_delivery_group(Id, Pid) ->
     pg:join(?PG_SCOPE, {player, Id}, Pid).
 
+-doc "Broadcast a player's new presence `Status` as `player_status`.".
 -spec update(binary(), map()) -> ok.
 update(PlayerId, Status) ->
     nova_pubsub:broadcast(presence, ~"player_status", #{player_id => PlayerId, status => Status}),
     ok.
 
+-doc "`online` when any process is addressable as `PlayerId`, `offline` otherwise.".
 -spec get_status(binary()) -> online | offline.
 get_status(PlayerId) ->
     case pg:get_members(?PG_SCOPE, {player, PlayerId}) of
@@ -131,6 +138,10 @@ get_status(PlayerId) ->
         _ -> online
     end.
 
+-doc """
+Deliver `Message` as `{asobi_message, Message}` to every process addressable as
+`PlayerId`.
+""".
 -spec send(binary(), message()) -> ok.
 send(PlayerId, Message) ->
     Members = pg:get_members(?PG_SCOPE, {player, PlayerId}),
@@ -161,6 +172,7 @@ send_match_state(PlayerId, SharedState, PreEncoded) ->
     ),
     ok.
 
+-doc "Queue a background job that disconnects every session of `PlayerId` with `Reason`.".
 -spec revoke_session(binary(), binary()) -> ok.
 revoke_session(PlayerId, Reason) ->
     _ = asobi_broadcast_worker:enqueue(~"session_revoked", #{
@@ -169,28 +181,37 @@ revoke_session(PlayerId, Reason) ->
     }),
     ok.
 
+-doc """
+Tell every process addressable as `PlayerId` that its session is revoked for
+`Reason`. A player session then closes its socket.
+""".
 -spec disconnect(binary(), binary()) -> ok.
 disconnect(PlayerId, Reason) ->
     Members = pg:get_members(?PG_SCOPE, {player, PlayerId}),
     lists:foreach(fun(Pid) when is_pid(Pid) -> Pid ! {session_revoked, Reason} end, Members),
     ok.
 
+-doc "The number of connected human players. Bots are not counted.".
 -spec online_count() -> non_neg_integer().
 online_count() ->
     length(nova_pubsub:get_members(?PRESENCE_GROUP)).
 
+-doc false.
 -spec init([]) -> {ok, #{}}.
 init([]) ->
     {ok, #{}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call(_Request, _From, State) ->
     {reply, ok, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(_Info, State) ->
     {noreply, State}.

@@ -1,7 +1,12 @@
 -module(asobi_world_controller).
+-moduledoc "Discovering and creating world servers over HTTP. See the world server guide.".
 
 -export([index/1, show/1, create/1]).
 
+-doc """
+`GET /api/v1/worlds`: running worlds, optionally filtered by `mode` and
+`has_capacity=true`.
+""".
 -spec index(map()) -> {json, map()}.
 index(#{parsed_qs := QS}) ->
     Filters = build_filters(QS),
@@ -13,6 +18,7 @@ index(_Req) ->
     Worlds = asobi_world_lobby:list_worlds_cached(),
     {json, #{worlds => Worlds}}.
 
+-doc "`GET /api/v1/worlds/:id`: one running world's listing.".
 -spec show(map()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 show(#{bindings := #{~"id" := WorldId}}) ->
     case asobi_world_server:whereis(WorldId) of
@@ -23,6 +29,10 @@ show(#{bindings := #{~"id" := WorldId}}) ->
             {asobi_error, ~"world.not_found"}
     end.
 
+-doc """
+`POST /api/v1/worlds`: start a world in `mode` for the caller. Answers 201 with
+its listing.
+""".
 -spec create(map()) ->
     {json, map(), integer()}
     | {asobi_error, asobi_error:code()}

@@ -1,4 +1,11 @@
 -module(asobi_oauth_controller).
+-moduledoc """
+Sign-in and account linking with an external identity provider: an OIDC provider
+configured in `m:asobi_oidc_config`, or Steam (`m:asobi_steam`).
+
+A provider identity is a row in `m:asobi_player_identity`. See the
+authentication guide.
+""".
 
 -include_lib("kernel/include/logger.hrl").
 -include_lib("kura/include/kura.hrl").
@@ -11,6 +18,7 @@
 
 -define(MAX_USERNAME_ATTEMPTS, 3).
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, integer(), map(), map()}
     | {asobi_error, asobi_error:code()}
@@ -18,6 +26,10 @@
 
 %% POST /api/v1/auth/oauth
 %% Body: {"provider": "google", "token": "<id_token>"}
+-doc """
+`POST /api/v1/auth/oauth`: sign in with a provider `token`, creating the player
+on first sign-in.
+""".
 -spec authenticate(cowboy_req:req()) -> response().
 authenticate(#{json := #{~"provider" := Provider, ~"token" := Token}} = _Req) when
     is_binary(Provider), is_binary(Token)
@@ -42,6 +54,10 @@ authenticate(_Req) ->
 
 %% POST /api/v1/auth/link
 %% Body: {"provider": "discord", "token": "<id_token>"}
+-doc """
+`POST /api/v1/auth/link`: attach a provider identity to the caller's account. An
+identity already linked to any player answers `auth.provider_already_linked`.
+""".
 -spec link(cowboy_req:req()) -> response().
 link(
     #{json := #{~"provider" := Provider, ~"token" := Token}, auth_data := #{player_id := PlayerId}} =
@@ -63,6 +79,10 @@ link(_Req) ->
     {asobi_error, ~"missing_field"}.
 
 %% DELETE /api/v1/auth/unlink?provider=discord
+-doc """
+`DELETE /api/v1/auth/unlink?provider=...`: detach a provider identity from the
+caller, refused when it is the caller's last way to sign in.
+""".
 -spec unlink(cowboy_req:req()) -> response().
 unlink(
     #{parsed_qs := #{~"provider" := Provider}, auth_data := #{player_id := PlayerId}} = _Req

@@ -27,10 +27,15 @@ given. The offset returned is the one the query actually used - see `page/1`.
 
 -export_type([params/0, page_spec/0, sort_spec/0, sort_allowlist/0, tie_break/0]).
 
+-doc "A parsed query string.".
 -type params() :: #{binary() => binary() | true}.
+-doc "The window a list endpoint reads.".
 -type page_spec() :: #{limit := pos_integer(), offset := non_neg_integer()}.
+-doc "An `order_by` list of columns and directions.".
 -type sort_spec() :: [{atom(), asc | desc}].
+-doc "The `?sort=` names an endpoint accepts, each mapped to its column.".
 -type sort_allowlist() :: [{binary(), atom()}].
+-doc "The unique column and direction that ends every sort.".
 -type tie_break() :: {atom(), asc | desc}.
 
 -define(DEFAULT_LIMIT, 50).

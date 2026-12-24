@@ -1,8 +1,20 @@
 -module(asobi_rate_limit_plugin).
+-moduledoc """
+Pre-request plugin that rate-limits every request with `seki`, keyed on the
+authenticated player or else the client IP.
+
+The limiter is the `limiter` option if set, otherwise chosen by path:
+registration, self-erasure, the other `/api/v1/auth` routes and the console
+login, IAP and webhook extension routes each have their own bucket, and
+everything else shares the api one. An allowed request gets
+`x-ratelimit-remaining` and `x-ratelimit-reset`; a denied one answers 429
+`rate_limited` with `retry-after`.
+""".
 -behaviour(nova_plugin).
 
 -export([pre_request/4, post_request/4, plugin_info/0]).
 
+-doc false.
 -spec pre_request(cowboy_req:req(), map(), map(), term()) ->
     {ok, cowboy_req:req(), term()} | {break, cowboy_req:req(), term()}.
 pre_request(Req, _Env, Options, State) ->
@@ -39,11 +51,13 @@ pre_request(Req, _Env, Options, State) ->
             {break, Req2, State}
     end.
 
+-doc false.
 -spec post_request(cowboy_req:req(), map(), map(), term()) ->
     {ok, cowboy_req:req(), term()}.
 post_request(Req, _Env, _Options, State) ->
     {ok, Req, State}.
 
+-doc false.
 -spec plugin_info() -> map().
 plugin_info() ->
     #{

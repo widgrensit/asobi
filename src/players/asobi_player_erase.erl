@@ -480,7 +480,7 @@ The Postgres relations `steps/1` clears, by their real table names.
 
 The escalation boundary for `orphan_blocker/1`: a 23503 naming one of these is
 a core defect or a write-race, not a removed extension. Derived from the schema
-modules `steps/1` sweeps (`asobi_player:table/0` and friends give the real
+modules `steps/1` sweeps (each schema's `table/0` gives the real
 relation name, which differs from the module name), plus the ops audit table
 `asobi_ops_audit:record_strict/4` writes inside the same transaction. `players`
 is already in the swept set. `asobi_player_erase_tests` fails if `steps/1` gains

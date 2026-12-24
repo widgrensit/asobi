@@ -1,7 +1,12 @@
 -module(asobi_inventory_controller).
+-moduledoc "The caller's inventory: listing items and consuming them.".
 
 -export([index/1, consume/1]).
 
+-doc """
+`GET /api/v1/inventory`: the caller's items, most recently acquired first.
+`limit` defaults to 50, at most 200.
+""".
 -spec index(cowboy_req:req()) -> {json, map()}.
 index(#{auth_data := #{player_id := PlayerId}, qs := Qs} = _Req) when
     is_binary(PlayerId), is_binary(Qs)
@@ -18,6 +23,10 @@ index(#{auth_data := #{player_id := PlayerId}, qs := Qs} = _Req) when
 %% pass guards but then exhaust DB resources or wrap somewhere later.
 -define(MAX_CONSUME_QTY, 1000000).
 
+-doc """
+`POST /api/v1/inventory/consume`: use up `quantity` of the caller's `item_id`,
+deleting the item when none remains. Answers with `remaining_quantity`.
+""".
 -spec consume(cowboy_req:req()) ->
     {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 consume(

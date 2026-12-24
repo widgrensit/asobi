@@ -1,4 +1,11 @@
 -module(asobi_player_identity).
+-moduledoc """
+The `player_identities` table: an external sign-in (an OAuth provider, Steam or
+a guest device) linked to a player.
+
+`{provider, provider_uid}` is unique, so one external identity belongs to at
+most one player.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -6,9 +13,11 @@
 -export([table/0, fields/0, associations/0, indexes/0, generate_id/0]).
 -export([changeset/2]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"player_identities".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -23,9 +32,11 @@ fields() ->
         #kura_field{name = updated_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -34,6 +45,7 @@ associations() ->
         }
     ].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [
@@ -41,6 +53,10 @@ indexes() ->
         {[player_id], #{}}
     ].
 
+-doc """
+Changeset for an identity. Requires `player_id`, `provider` and `provider_uid`,
+and reports a duplicate `{provider, provider_uid}` on `provider_uid`.
+""".
 -spec changeset(map(), map()) -> #kura_changeset{}.
 changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [

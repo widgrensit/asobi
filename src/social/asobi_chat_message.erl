@@ -1,13 +1,19 @@
 -module(asobi_chat_message).
+-moduledoc """
+The `chat_messages` table: every message sent on a chat channel, including
+direct messages.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
 
 -export([table/0, fields/0, associations/0, indexes/0, generate_id/0]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"chat_messages".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -20,9 +26,11 @@ fields() ->
         #kura_field{name = sent_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -31,6 +39,7 @@ associations() ->
         }
     ].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [

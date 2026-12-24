@@ -1,4 +1,9 @@
 -module(asobi_social_controller).
+-moduledoc """
+Friends and groups over HTTP.
+
+Group permissions follow the roles in `m:asobi_group_roles`.
+""".
 
 -include_lib("kura/include/kura.hrl").
 
@@ -19,6 +24,10 @@
 
 %% --- Friends ---
 
+-doc """
+`GET /api/v1/friends`: the caller's friendships, optionally filtered by
+`status`. `limit` defaults to 50, at most 200.
+""".
 -spec friends(cowboy_req:req()) -> {json, map()}.
 friends(#{auth_data := #{player_id := PlayerId}, qs := Qs} = _Req) when
     is_binary(PlayerId), is_binary(Qs)
@@ -35,11 +44,16 @@ friends(#{auth_data := #{player_id := PlayerId}, qs := Qs} = _Req) when
     {ok, Friendships} = asobi_repo:all(Q2),
     {json, #{friends => Friendships}}.
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, map()}
     | {json, integer(), map(), map()}
     | {asobi_error, asobi_error:code()}.
 
+-doc """
+`POST /api/v1/friends`: send a pending friend request to `friend_id`. Re-adding
+an existing friendship answers with that row.
+""".
 -spec add_friend(cowboy_req:req()) -> response().
 add_friend(
     #{json := #{~"friend_id" := FriendId}, auth_data := #{player_id := PlayerId}} = _Req
@@ -88,6 +102,10 @@ insert_friendship(PlayerId, FriendId) ->
             end
     end.
 
+-doc """
+`PUT /api/v1/friends/:friend_id`: set the `status` of the request `friend_id`
+sent to the caller.
+""".
 -spec update_friend(cowboy_req:req()) -> response().
 update_friend(
     #{
@@ -109,6 +127,7 @@ update_friend(
             {asobi_error, ~"social.friendship_not_found"}
     end.
 
+-doc "`DELETE /api/v1/friends/:friend_id`: remove the caller's friendship with `friend_id`.".
 -spec remove_friend(cowboy_req:req()) -> response().
 remove_friend(
     #{bindings := #{~"friend_id" := FriendId}, auth_data := #{player_id := PlayerId}} = _Req
@@ -127,6 +146,10 @@ remove_friend(
 
 %% --- Groups ---
 
+-doc """
+`POST /api/v1/groups`: create a group from `name`, `description`, `max_members`
+(default 50) and `open` (default false), with the caller as owner.
+""".
 -spec create_group(cowboy_req:req()) -> response().
 create_group(#{json := Params, auth_data := #{player_id := PlayerId}} = _Req) when
     is_map(Params), is_binary(PlayerId)
@@ -158,6 +181,7 @@ create_group(#{json := Params, auth_data := #{player_id := PlayerId}} = _Req) wh
             changeset_errors(CS1)
     end.
 
+-doc "`GET /api/v1/groups/:id`: one group.".
 -spec show_group(cowboy_req:req()) -> response().
 show_group(#{bindings := #{~"id" := GroupId}} = _Req) ->
     case asobi_repo:get(asobi_group, GroupId) of
@@ -165,6 +189,7 @@ show_group(#{bindings := #{~"id" := GroupId}} = _Req) ->
         {error, not_found} -> {asobi_error, ~"social.group_not_found"}
     end.
 
+-doc "`POST /api/v1/groups/:id/join`: join an open group that is not full.".
 -spec join_group(cowboy_req:req()) -> response().
 join_group(
     #{bindings := #{~"id" := GroupId}, auth_data := #{player_id := PlayerId}} = _Req
@@ -217,6 +242,10 @@ current_member_count(GroupId) ->
         _ -> 0
     end.
 
+-doc """
+`POST /api/v1/groups/:id/leave`: leave a group. Answers 200 whether or not the
+caller was a member.
+""".
 -spec leave_group(cowboy_req:req()) -> {json, integer(), map(), map()}.
 leave_group(#{bindings := #{~"id" := GroupId}, auth_data := #{player_id := PlayerId}} = _Req) ->
     Q = kura_query:where(
@@ -233,6 +262,7 @@ leave_group(#{bindings := #{~"id" := GroupId}, auth_data := #{player_id := Playe
 
 %% --- Group Management ---
 
+-doc "`GET /api/v1/groups/:id/members`: a group's members.".
 -spec list_members(cowboy_req:req()) -> response().
 list_members(#{bindings := #{~"id" := GroupId}} = _Req) ->
     Q = kura_query:where(kura_query:from(asobi_group_member), {group_id, GroupId}),
@@ -241,6 +271,10 @@ list_members(#{bindings := #{~"id" := GroupId}} = _Req) ->
         _ -> {asobi_error, ~"social.group_not_found"}
     end.
 
+-doc """
+`PUT /api/v1/groups/:id/members/:player_id/role`: give a member a new `role`, if
+the caller's role may promote to it.
+""".
 -spec update_member_role(cowboy_req:req()) -> response().
 update_member_role(#{
     bindings := #{~"id" := GroupId, ~"player_id" := TargetPlayerId},
@@ -268,6 +302,10 @@ update_member_role(#{
             end
     end.
 
+-doc """
+`DELETE /api/v1/groups/:id/members/:player_id`: remove a member, if the caller's
+role outranks theirs.
+""".
 -spec kick_member(cowboy_req:req()) -> response().
 kick_member(#{
     bindings := #{~"id" := GroupId, ~"player_id" := TargetPlayerId},
@@ -286,6 +324,10 @@ kick_member(#{
             {asobi_error, ~"social.member_not_found"}
     end.
 
+-doc """
+`PUT /api/v1/groups/:id`: change a group's `name`, `description`, `max_members`
+or `open`, if the caller's role allows it.
+""".
 -spec update_group(cowboy_req:req()) -> response().
 update_group(#{
     bindings := #{~"id" := GroupId},

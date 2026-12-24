@@ -36,6 +36,10 @@ still gets an answer rather than an absent key.
 
 -export([features/0, extensions/0, capabilities/0, vsn_binary/1]).
 
+-doc """
+The response body for `GET /api/v1/ops/features`: core's name, version and
+capabilities, and the installed extensions.
+""".
 -spec features() -> map().
 features() ->
     #{
@@ -111,6 +115,7 @@ app_version(App) ->
 %% legitimate and must still render as "1.0.0". Filtering the list for integers
 %% would silently truncate it; application:get_key/2 is a boundary, so the
 %% conversion is made total instead. See docs/eqwalizer-idioms.md.
+-doc "An application `vsn` as a binary, or `unknown` when it is not character data.".
 -spec vsn_binary(dynamic()) -> binary().
 vsn_binary(Vsn) ->
     try unicode:characters_to_binary(Vsn) of

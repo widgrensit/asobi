@@ -1,12 +1,21 @@
 -module(asobi_economy_controller).
+-moduledoc """
+Wallets, transaction history and the store. See the economy guide and
+`m:asobi_economy`.
+""".
 
 -export([wallets/1, history/1, store/1, purchase/1]).
 
+-doc "`GET /api/v1/wallets`: the caller's balance in each currency.".
 -spec wallets(cowboy_req:req()) -> {json, map()}.
 wallets(#{auth_data := #{player_id := PlayerId}} = _Req) when is_binary(PlayerId) ->
     {ok, Wallets} = asobi_economy:get_wallets(PlayerId),
     {json, #{wallets => [maps:with([currency, balance], W) || W <- Wallets]}}.
 
+-doc """
+`GET /api/v1/wallets/:currency/history`: the caller's transactions in one
+currency, newest first. `limit` defaults to 50, at most 200.
+""".
 -spec history(cowboy_req:req()) -> {json, map()}.
 history(
     #{bindings := #{~"currency" := Currency}, auth_data := #{player_id := PlayerId}, qs := Qs} =
@@ -17,6 +26,7 @@ history(
     {ok, Transactions} = asobi_economy:get_history(PlayerId, Currency, #{limit => Limit}),
     {json, #{transactions => Transactions}}.
 
+-doc "`GET /api/v1/store`: the active store listings, optionally filtered by `currency`.".
 -spec store(cowboy_req:req()) -> {json, map()}.
 store(#{qs := Qs} = _Req) ->
     Params = cow_qs:parse_qs(Qs),
@@ -29,6 +39,10 @@ store(#{qs := Qs} = _Req) ->
     {ok, Listings} = asobi_repo:all(Q1),
     {json, #{listings => Listings}}.
 
+-doc """
+`POST /api/v1/store/purchase`: buy `listing_id` with the caller's wallet and
+answer with the granted item.
+""".
 -spec purchase(cowboy_req:req()) ->
     {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 purchase(

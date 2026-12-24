@@ -19,6 +19,7 @@ Options:
 
 -define(DEFAULT_MAX_BODY, 1048576).
 
+-doc false.
 -spec pre_request(cowboy_req:req(), map(), map(), term()) ->
     {ok, cowboy_req:req(), term()} | {stop, cowboy_req:req(), term()}.
 pre_request(Req, _Env, Options, State) ->
@@ -31,11 +32,13 @@ pre_request(Req, _Env, Options, State) ->
             check_size(Req, Max, RequireCL, State)
     end.
 
+-doc false.
 -spec post_request(cowboy_req:req(), map(), map(), term()) ->
     {ok, cowboy_req:req(), term()}.
 post_request(Req, _Env, _Options, State) ->
     {ok, Req, State}.
 
+-doc false.
 -spec plugin_info() -> map().
 plugin_info() ->
     #{
@@ -69,7 +72,7 @@ check_size(Req, Max, RequireCL, State) ->
 %% has no clause for (case_clause -> request-process crash + crash report on
 %% every rejection - log/CPU amplification on the path meant to reduce DoS).
 %% {stop, ...} maps to {stop, Req}, which cowboy handles cleanly.
--spec reject(pos_integer(), asobi_error:object(), cowboy_req:req(), term()) ->
+-spec reject(pos_integer(), map(), cowboy_req:req(), term()) ->
     {stop, cowboy_req:req(), term()}.
 reject(Status, Object, Req, State) ->
     Req1 = cowboy_req:reply(

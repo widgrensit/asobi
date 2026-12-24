@@ -1,4 +1,8 @@
 -module(asobi_friendship).
+-moduledoc """
+The `friendships` table: a directed relation from `player_id` to `friend_id`
+with a `status` of `pending`, `accepted` or `blocked`.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -6,9 +10,11 @@
 -export([table/0, fields/0, associations/0, indexes/0, generate_id/0]).
 -export([changeset/2]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"friendships".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -20,9 +26,11 @@ fields() ->
         #kura_field{name = updated_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -34,6 +42,7 @@ associations() ->
         }
     ].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [
@@ -42,6 +51,10 @@ indexes() ->
         {[friend_id], #{}}
     ].
 
+-doc """
+Changeset for a friendship. Requires `player_id` and `friend_id`; `status` must
+be `pending`, `accepted` or `blocked`.
+""".
 -spec changeset(map(), map()) -> #kura_changeset{}.
 changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [player_id, friend_id, status]),

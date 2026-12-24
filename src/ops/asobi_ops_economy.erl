@@ -64,12 +64,20 @@ items_sortable() -> ?ITEMS_SORTABLE.
 -spec listings_sortable() -> asobi_ops_params:sort_allowlist().
 listings_sortable() -> ?LISTINGS_SORTABLE.
 
+-doc """
+The item definitions query for `Params`: sorted (default newest first) and
+filtered, or the rejected parameter.
+""".
 -spec items_query(asobi_ops_params:params()) ->
     {ok, #kura_query{}}
     | {error, {unknown_sort, binary()} | {unknown_order, binary()} | {invalid_filter, binary()}}.
 items_query(Params) ->
     query(asobi_item_def, Params, ?ITEMS_SORTABLE, [{inserted_at, desc}], ?ITEMS_FILTERS).
 
+-doc """
+The store listings query for `Params`: sorted (default by id, descending) and
+filtered, or the rejected parameter.
+""".
 -spec listings_query(asobi_ops_params:params()) ->
     {ok, #kura_query{}}
     | {error, {unknown_sort, binary()} | {unknown_order, binary()} | {invalid_filter, binary()}}.

@@ -1,10 +1,19 @@
 -module(asobi_oidc_config).
+-moduledoc """
+The `nova_auth_oidc` configuration, built from the `oidc_providers` and
+`base_url` application environment. See the authentication guide.
+""".
 -behaviour(nova_auth_oidc).
 
 -include_lib("kernel/include/logger.hrl").
 
 -export([config/0]).
 
+-doc """
+The OIDC configuration: the valid configured providers, callback paths under
+`/api/v1/auth/oidc` and the claims mapped onto `m:asobi_player_identity` fields.
+A misconfigured provider is dropped.
+""".
 -spec config() -> map().
 config() ->
     Providers = narrow_providers(application:get_env(asobi, oidc_providers, #{})),

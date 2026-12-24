@@ -28,7 +28,9 @@ body reveals.
 
 -export_type([spec/0]).
 
+-doc "How a filter matches: an exact value, a boolean, a uuid, or a case-insensitive pattern.".
 -type kind() :: equals | boolean | uuid | ilike.
+-doc "One filter: the query parameter, the column or columns it applies to, and its kind.".
 -type spec() :: {binary(), atom() | [atom()], kind()}.
 
 -doc """

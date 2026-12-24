@@ -1,4 +1,11 @@
 -module(asobi_iap).
+-moduledoc """
+Store receipt verification for in-app purchases: Apple App Store Server API v2
+and the Google Play Developer API. See the IAP guide.
+
+Each store is off until configured; an unconfigured store answers
+`{error, ...}` rather than accepting a receipt.
+""".
 
 -include_lib("public_key/include/public_key.hrl").
 
@@ -14,6 +21,11 @@
 %% the certificate chain against the configured Apple root, then checks
 %% the bundle id and expiry. Refuses to run when not configured —
 %% callers see `{error, apple_iap_not_configured | apple_root_cert_*}`.
+-doc """
+Verify a StoreKit 2 signed transaction (JWS): the ES256 signature against the
+`x5c` leaf certificate, the chain against the configured Apple root, then the
+bundle id and expiry.
+""".
 -spec verify_apple(binary()) -> {ok, map()} | {error, binary()}.
 verify_apple(SignedTransaction) when is_binary(SignedTransaction) ->
     case apple_bundle_id() of
@@ -33,6 +45,10 @@ verify_apple(_) ->
 %% Google Play Developer API
 %% Validates a purchase using the purchase token from Google Play Billing.
 %% Body: {"product_id": "...", "purchase_token": "..."}
+-doc """
+Verify a Google Play purchase from a map with `product_id` and `purchase_token`,
+using the configured package name and service account.
+""".
 -spec verify_google(map()) -> {ok, map()} | {error, binary()}.
 verify_google(#{~"product_id" := ProductId, ~"purchase_token" := PurchaseToken}) ->
     case google_package_name() of
@@ -409,7 +425,7 @@ google_package_name() ->
     end.
 
 -spec sign_rsa(binary(), term()) -> binary().
-sign_rsa(Data, Key) when is_tuple(Key) ->
+sign_rsa(Data, #'RSAPrivateKey'{} = Key) ->
     public_key:sign(Data, sha256, Key).
 
 -spec is_expired(integer() | undefined) -> boolean().
