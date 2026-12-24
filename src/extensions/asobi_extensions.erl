@@ -9,15 +9,15 @@ everybody after reads a term.
 
 It cannot be a process, and this is the constraint that decides the shape.
 `nova` is in asobi's `applications` list, so OTP starts Nova first, and
-`nova_sup:init/1` calls `setup_cowboy/1` -> `nova_router:compile/1` ->
-`asobi_router:routes/1` **before `asobi_app:start/2` ever runs**. The router
+`nova_sup`'s `init` calls `setup_cowboy/1` -> `nova_router:compile/1` ->
+`asobi_router`'s `routes` **before `asobi_app:start/2` ever runs**. The router
 is therefore the first caller, and at that moment no asobi process exists.
 A registry gen_server, a supervised child or a step in an asobi boot sequence
 would all be populated after the route table was already compiled.
 
 Its callers, in boot order:
 
-1. `asobi_router:routes/1`, inside Nova's boot.
+1. `asobi_router`'s `routes`, inside Nova's boot.
 2. `asobi_app:start/2`, before migrations.
 3. `asobi_repo:migration_apps/0`, when kura discovers migrations.
 
@@ -37,7 +37,7 @@ dev and prod with no error.
 
 `rebar3 asobi check` is the primary gate and runs `check/0`, the same
 function, without memoising. Boot validation is a backstop, and it is a
-backstop specifically because a failure raised from inside `nova_sup:init/1`
+backstop specifically because a failure raised from inside `nova_sup`'s `init`
 surfaces with Nova's crash context rather than a legible asobi error.
 """.
 
@@ -395,7 +395,7 @@ check() ->
 -doc """
 The child specs an extension wants asobi to supervise.
 
-Called from `asobi_extension_child_sup:init/1` rather than cached, so the
+Called from `asobi_extension_child_sup`'s `init` rather than cached, so the
 running code always decides.
 """.
 -spec sup_specs(module()) -> [supervisor:child_spec()].
