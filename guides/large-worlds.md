@@ -196,7 +196,7 @@ Implement `asobi_terrain_provider`. There is no Lua path for this, the same
 split as matchmaker strategies.
 
 ```erlang
--module(my_terrain).
+%% my_terrain.erl
 -behaviour(asobi_terrain_provider).
 -export([init/1, load_chunk/2, generate_chunk/3]).
 

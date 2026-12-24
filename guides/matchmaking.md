@@ -197,7 +197,7 @@ Lua scripts.
 Implement `asobi_matchmaker_strategy`, a single `match/2` callback:
 
 ```erlang
--module(my_matchmaker).
+%% my_matchmaker.erl
 -behaviour(asobi_matchmaker_strategy).
 
 -export([match/2]).

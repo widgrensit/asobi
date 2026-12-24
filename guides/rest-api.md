@@ -915,10 +915,10 @@ You do not need the ops plane for this. A self-hoster with a release and a
 remote shell can call the same function, and it is the same code path:
 
 ```erlang
-1> asobi_player_erase:run(~"019f...").
-{ok,#{player_id => <<"019f...">>,erased => true}}
-2> asobi_player_export:run(~"019f...").
-{ok,#{player => #{...}, wallets => [...], ...}}
+asobi_player_erase:run(~"019f...").
+%% {ok,#{player_id => <<"019f...">>,erased => true}}
+asobi_player_export:run(~"019f...").
+%% {ok,#{player => #{...}, wallets => [...], ...}}
 ```
 
 The player-facing counterpart is
@@ -1036,9 +1036,9 @@ column - the filter is a set, not a field.
 From a remote shell it is the same code path, with no HTTP involved:
 
 ```erlang
-1> Cutoff = asobi_guest_purge:cutoff(2592000).
-2> asobi_guest_purge:count(Cutoff).
-{ok,14032}
+Cutoff = asobi_guest_purge:cutoff(2592000),
+asobi_guest_purge:count(Cutoff).
+%% {ok,14032}
 ```
 
 ### Console session

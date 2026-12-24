@@ -257,7 +257,7 @@ swallowed. [Voting](voting.md) has the detail and the Erlang route that works.
 Implement the `asobi_world` behaviour:
 
 ```erlang
--module(my_dungeon).
+%% my_dungeon.erl
 -behaviour(asobi_world).
 
 -export([init/1, join/2, leave/2, spawn_position/2]).

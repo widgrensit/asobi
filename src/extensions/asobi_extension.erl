@@ -15,7 +15,7 @@ at `priv/console/index.jsx` and are found by being there, and domain logic is
 just modules. This behaviour covers only what core cannot infer.
 
 ```erlang
--module(asobi_quests_extension).
+%% asobi_quests_extension.erl
 -behaviour(asobi_extension).
 -export([info/0, requires/0, rpc/0, lua/0, sup/0, owns/0, codes/0, erase_player/1, export_player/1]).
 
