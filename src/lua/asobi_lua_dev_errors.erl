@@ -21,6 +21,10 @@ fail-open default, this flag leaks script internals, so it fails closed.
 %% against a broken handler must not become a per-input message stream.
 -define(WINDOW_MS, 1000).
 
+-doc """
+Whether dev errors are on: `dev_errors` set to `true` in the environment (see
+`m:asobi_lua_env`) or, when unset, `ASOBI_DEV_ERRORS` set to `true` or `1`.
+""".
 -spec enabled() -> boolean().
 enabled() ->
     case asobi_lua_env:get_env(dev_errors) of

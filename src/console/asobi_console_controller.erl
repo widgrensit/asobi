@@ -23,6 +23,7 @@ file that does not exist.
 -define(CSRF_COOKIE, ~"asobi_console_csrf").
 -define(IMMUTABLE, ~"public, max-age=31536000, immutable").
 
+-doc "What an action returns to Nova: JSON, a bare status, or an asobi error code.".
 -type response() ::
     {json, integer(), map(), cowboy_req:req(), map()}
     | {status, integer(), map(), binary()}

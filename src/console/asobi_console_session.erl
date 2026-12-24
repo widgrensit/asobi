@@ -59,6 +59,10 @@ while a tab sits open is the wrong default for a surface that bans players.
 -define(SWEEP_MS, 60000).
 -define(MAX_LABEL_BYTES, 64).
 
+-doc """
+A live session: its cookie id, derived CSRF token, the operator's self-asserted
+label, the capability classes it holds, and its absolute expiry in Unix seconds.
+""".
 -type session() :: #{
     id := binary(),
     csrf := binary(),
@@ -66,10 +70,18 @@ while a tab sits open is the wrong default for a surface that bans players.
     caps := [asobi_ops_caps:class()],
     expires_at := integer()
 }.
+-doc """
+Why a session did not resolve: no such session, past its expiry, or a CSRF token
+that does not verify.
+""".
 -type reason() :: unknown | expired | bad_csrf.
 
 -export_type([session/0, reason/0]).
 
+-doc """
+Starts the session server, registered locally as `asobi_console_session`. It
+owns the session table and the per-boot node secret.
+""".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -202,6 +214,7 @@ clamp(V, Lo, _Hi) when V < Lo -> Lo;
 clamp(V, _Lo, Hi) when V > Hi -> Hi;
 clamp(V, _Lo, _Hi) -> V.
 
+-doc false.
 -spec init([]) -> {ok, #{}}.
 init([]) ->
     _ = ets:new(?TABLE, [named_table, protected, set, {read_concurrency, true}]),
@@ -210,6 +223,7 @@ init([]) ->
     _ = erlang:send_after(?SWEEP_MS, self(), sweep),
     {ok, #{}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), #{}) -> {reply, term(), #{}}.
 handle_call({create, Label, Caps, NotAfter}, _From, State) ->
     Id = base64:encode(crypto:strong_rand_bytes(?ID_BYTES), #{mode => urlsafe, padding => false}),
@@ -251,10 +265,12 @@ handle_call(sweep, _From, State) ->
 handle_call(Request, _From, State) ->
     {reply, {error, {unknown_request, Request}}, State}.
 
+-doc false.
 -spec handle_cast(term(), #{}) -> {noreply, #{}}.
 handle_cast(_Message, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), #{}) -> {noreply, #{}}.
 handle_info(sweep, State) ->
     sweep_expired(),

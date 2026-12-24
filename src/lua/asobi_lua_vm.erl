@@ -39,11 +39,14 @@ Selected by `lua_vm_mode` and **off by default** - see
 
 -export_type([handle/0, op/0]).
 
+-doc "A reference to a VM process, held by a bridge in place of a Luerl state.".
 -opaque handle() :: {?MODULE, pid()}.
 
-%% The closed set of things a bridge may ask of the state it no longer holds.
-%% Luerl references are `dynamic()` throughout asobi for the same reason they
-%% are here: they are opaque handles into a heap the type checker cannot see.
+-doc """
+The closed set of operations a bridge may ask of the state it no longer holds.
+Luerl references are `dynamic()`: they are opaque handles into a heap the type
+checker cannot see.
+""".
 -type op() ::
     {encode, term()}
     | {decode, dynamic()}
@@ -60,6 +63,11 @@ Selected by `lua_vm_mode` and **off by default** - see
     | revert
     | state_words.
 
+-doc """
+Starts a VM process owning the Luerl state `LuaSt`, linked to the caller, and
+returns its handle. The VM's heap is capped by
+`asobi_lua_loader:vm_max_heap_words/0`.
+""".
 -spec start_link(dynamic()) -> {ok, handle()} | {error, term()}.
 start_link(LuaSt) ->
     case gen_server:start_link(?MODULE, LuaSt, []) of
@@ -67,6 +75,7 @@ start_link(LuaSt) ->
         {error, _} = Err -> Err
     end.
 
+-doc "Stops the VM. Stopping one that is already gone is `ok`.".
 -spec stop(handle()) -> ok.
 stop({?MODULE, Pid}) when is_pid(Pid) ->
     try
@@ -89,6 +98,7 @@ instead of reporting `{error, vm_down}`.
 is_handle({?MODULE, Pid}) -> is_pid(Pid);
 is_handle(_) -> false.
 
+-doc "Whether this is a handle whose VM process is alive.".
 -spec is_alive(handle() | term()) -> boolean().
 is_alive({?MODULE, Pid}) -> is_pid(Pid) andalso is_process_alive(Pid);
 is_alive(_) -> false.
@@ -125,6 +135,7 @@ op(_NotAHandle, _Op, _Timeout) ->
 
 %% --- gen_server ---
 
+-doc false.
 -spec init(dynamic()) -> {ok, map()}.
 init(LuaSt) ->
     %% For the first time the cap means what it says. Under the copying path an
@@ -142,6 +153,7 @@ cap_heap(Words) ->
     _ = process_flag(max_heap_size, #{size => Words, kill => true, error_logger => true}),
     ok.
 
+-doc false.
 -spec handle_call(op(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({encode, Term}, _From, #{lua_state := St} = S) ->
     {Ref, St1} = luerl:encode(Term, St),
@@ -200,10 +212,12 @@ handle_call(state_words, _From, #{lua_state := _} = S) ->
 handle_call(_Unknown, _From, S) ->
     {reply, {error, unknown_op}, S}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, S) ->
     {noreply, S}.
 
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(Reason, _S) when Reason =/= normal, Reason =/= shutdown ->
     ?LOG_WARNING(#{event => lua_vm_terminated, reason => Reason}),

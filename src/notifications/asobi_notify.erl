@@ -13,6 +13,10 @@ reconstructing what happened.
 
 -export([send/4, send_many/4]).
 
+-doc """
+Stores a notification for `PlayerId` and pushes it to the player's live session,
+if any. Returns the stored notification.
+""".
 -spec send(binary(), binary(), binary(), map()) -> {ok, map()} | {error, term()}.
 send(PlayerId, Type, Subject, Content) ->
     CS = kura_changeset:cast(

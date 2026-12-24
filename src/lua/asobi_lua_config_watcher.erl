@@ -30,10 +30,12 @@ formation). It shares the hot-reload dial: with `asobi_lua_reload:reload_mode()`
 
 -define(DEFAULT_INTERVAL, 1500).
 
+-doc "Starts the watcher, registered locally as `asobi_lua_config_watcher`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     Interval = interval(),
@@ -46,14 +48,17 @@ init([]) ->
         end,
     {ok, #{interval => Interval, mtimes => Mtimes}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(tick, #{interval := Interval, mtimes := Old} = State) ->
     New =

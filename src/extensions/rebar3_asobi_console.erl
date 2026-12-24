@@ -104,6 +104,7 @@ See `guides/console-extensions.md`.
 %% in the list: it is expensive, it is not source, and it survives between runs.
 -define(SOURCES, ["package.json", "package-lock.json", "vite.config.js", "src"]).
 
+-doc false.
 -spec init(term()) -> {ok, term()}.
 init(State) ->
     Provider = providers:create([
@@ -133,6 +134,7 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 -spec do(term()) -> {ok, term()} | {error, string()}.
 do(State) ->
     {Args, _} = rebar_state:command_parsed_args(State),
@@ -155,6 +157,7 @@ do(State) ->
         {error, Reason} -> {error, format_error(Reason)}
     end.
 
+-doc false.
 -spec format_error(term()) -> string().
 format_error({no_console_source, Dir}) ->
     lists:flatten(

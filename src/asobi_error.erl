@@ -54,8 +54,20 @@ working and a new one reads one place: see `legacy/2`.
 -export([from_ws_reason/1, from_ws_reason/2, ws_reasons/0]).
 -export([handle/3, register_handler/0]).
 
+-doc """
+A namespaced, machine-readable error code from the closed set in `codes/0`, such
+as `~"storage.not_found"`.
+""".
 -type code() :: binary().
+-doc """
+Extra structured context for an error. Always a map, `#{}` when there is nothing
+to add.
+""".
 -type details() :: #{atom() | binary() => term()}.
+-doc """
+The error object as it is sent to a client: `code`, a human-readable `message`
+and `details`.
+""".
 -type object() :: #{error := #{code := code(), message := binary(), details := details()}}.
 
 -export_type([code/0, details/0, object/0]).

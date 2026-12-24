@@ -1,21 +1,35 @@
 -module(asobi_storage).
+-moduledoc """
+Kura schema for generic key-value storage, and the switch that turns storage on
+and off.
+
+Each record is a JSON `value` under a `collection` and `key`, optionally owned
+by a player, with a `version` that increments on every write and `read_perm` and
+`write_perm`, each `public` or `owner`. It backs the storage REST routes and the
+`game.storage.*` Lua namespace.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
 
 -export([enabled/0, table/0, fields/0, associations/0, indexes/0, generate_id/0]).
 
-%% Storage is on unless a release explicitly sets `storage` to `false` - the
-%% opposite default to the console (m:asobi_console), which is off until asked
-%% for. When off the seven HTTP routes answer 404 and the game.storage.* Lua
-%% namespace is withheld at VM install.
+-doc """
+Whether storage is on. It is unless the `asobi` application sets `storage` to
+`false`.
+
+When off, the storage HTTP routes answer 404 and the `game.storage.*` Lua
+namespace is not installed.
+""".
 -spec enabled() -> boolean().
 enabled() ->
     application:get_env(asobi, storage, true) =:= true.
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"storage".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -30,9 +44,11 @@ fields() ->
         #kura_field{name = updated_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -41,6 +57,7 @@ associations() ->
         }
     ].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [

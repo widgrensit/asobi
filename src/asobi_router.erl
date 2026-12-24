@@ -1,4 +1,13 @@
 -module(asobi_router).
+-moduledoc """
+asobi's Nova route table: the REST API under `/api/v1`, the ops and console
+routes, the WebSocket endpoint and the routes each installed extension declares
+in its manifest's `routes/0`.
+
+Every route accepts `OPTIONS` alongside its real method, so the CORS plugin can
+answer a preflight before the router would reply 405. Core owns the whole
+table; this is the one place extension routes are mounted.
+""".
 -behaviour(nova_router).
 
 -export([routes/1, core_routes/0]).
@@ -16,15 +25,19 @@
 %% installed set at the earliest possible moment. Core owns the whole table:
 %% an extension declares entries in its manifest's `routes/0`, and this is the
 %% one place they are mounted.
+-doc false.
 -spec routes(atom()) -> [map()].
 routes(_Environment) ->
     Extensions = asobi_extensions:resolve(),
     core_routes() ++ extension_routes(Extensions).
 
-%% Core's own groups, without resolving extensions. `asobi_extension_reserved`
-%% derives the reserved http claims from this - it is called from inside
-%% `asobi_extensions:resolve/0`, where reading `routes/1` would re-enter the
-%% resolver before its term exists.
+-doc """
+Core's own route groups, without the extension mounts.
+
+`m:asobi_extension_reserved` derives the reserved HTTP claims from this. It is
+called from inside `asobi_extensions:resolve/0`, where reading the full table
+would re-enter the resolver before its term exists.
+""".
 -spec core_routes() -> [map()].
 core_routes() ->
     [

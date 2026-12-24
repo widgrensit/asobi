@@ -11,15 +11,18 @@ needs it rather than a per-call-site copy.
 
 -export([within_limit/2, check/2, default_metadata_bytes/0]).
 
+-doc "Whether `Value` encodes to JSON of at most `MaxBytes` bytes. Unencodable is `false`.".
 -spec within_limit(dynamic(), non_neg_integer()) -> boolean().
 within_limit(Value, MaxBytes) ->
     check(Value, MaxBytes) =:= ok.
 
-%% A caller that reports a specific reason to a client or a log wants
-%% "too big" and "not valid JSON at all" told apart - shrinking a payload
-%% doesn't fix the latter. within_limit/2 collapses both into `false` for
-%% callers (a size-only gate ahead of an insert) that don't need the
-%% distinction.
+-doc """
+Checks that `Value` encodes to JSON of at most `MaxBytes` bytes.
+
+Unlike `within_limit/2` it tells "too big" (`too_large`) apart from "not valid
+JSON at all" (`not_encodable`), for a caller that reports the reason to a
+client or a log: shrinking a payload doesn't fix the latter.
+""".
 -spec check(dynamic(), non_neg_integer()) -> ok | too_large | not_encodable.
 check(Value, MaxBytes) ->
     try iolist_size(json:encode(Value)) of
@@ -29,9 +32,11 @@ check(Value, MaxBytes) ->
         _:_ -> not_encodable
     end.
 
-%% The shared ceiling for a "metadata annotation" field (as opposed to a
-%% bulk-data field like cloud-save/storage values, which set their own,
-%% larger limit) - one place so every schema that adopts this idiom agrees
-%% by default rather than each declaring its own copy of the same number.
+-doc """
+The shared size ceiling, in bytes, for a metadata annotation field: 16384.
+
+Bulk-data fields such as cloud-save and storage values set their own, larger
+limit.
+""".
 -spec default_metadata_bytes() -> non_neg_integer().
 default_metadata_bytes() -> 16384.

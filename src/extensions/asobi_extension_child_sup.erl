@@ -23,10 +23,15 @@ restart.
 -define(DEFAULT_INTENSITY, 5).
 -define(DEFAULT_PERIOD, 60).
 
+-doc """
+Starts the sub-supervisor for one extension, whose children are that extension's
+`sup/0` specs.
+""".
 -spec start_link(asobi_extension:name(), module()) -> supervisor:startlink_ret().
 start_link(Name, Module) ->
     supervisor:start_link(?MODULE, [Name, Module]).
 
+-doc false.
 -spec init([asobi_extension:name() | module()]) ->
     {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([Name, Module]) ->

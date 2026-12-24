@@ -1,42 +1,30 @@
 -module(asobi_guest_reaper).
 -behaviour(gen_server).
 
-%% Opt-in sweeper for stale, unclaimed guest accounts. Retention is operator
-%% policy, never a core default: a sweep does nothing unless guest auth is on
-%% and `guest_reap_after` (a number of seconds) is configured, both read at
-%% sweep time. "Permanent guests" = leave it unset. It only removes guests that
-%% were never claimed - no password and no non-device identity - so an upgraded
-%% account is never touched.
-%%
-%% Stale means INACTIVE, not old. The predicate is the guest identity's
-%% `updated_at`, which `asobi_guest_controller` refreshes every time a device
-%% resumes its player, so `guest_reap_after` reads as "not seen for N seconds".
-%% Keying it on `inserted_at` instead would read as "created N seconds ago" and
-%% delete a guest who has played daily since - an unclaimed account is the
-%% normal steady state for device auth, not a sign of abandonment, so account
-%% age says nothing about whether anyone is still using it. That distinction is
-%% load-bearing now that the cascade actually completes: it used to delete four
-%% of the fifteen FK children, so any guest with a wallet or a cloud save hit a
-%% constraint violation and was logged skipped, and the wrong predicate stayed
-%% inert. Erasure is permanent and writes no audit row, so the predicate has to
-%% mean what the guides say it means.
-%%
-%% `updated_at` is already NOT NULL on every existing row, so the sweep is
-%% correct from the first tick with no backfill. Any future writer of the
-%% identity row also extends retention, which is the safe direction: this
-%% predicate can only ever spare a guest it should have reaped, never reap one
-%% it should have spared.
-%%
-%% The deletion itself belongs to `asobi_player_erase`; this module owns guest
-%% retention policy and nothing else. That split is why the in-transaction
-%% unclaimed re-check stays here: it is a statement about which guests may be
-%% reaped, not about how a player is erased.
-%%
-%% A sweep writes no audit rows. It is an automated retention pass over up to
-%% ?REAP_BATCH accounts at a time, so a row per player would flood
-%% `ops_audit_entries` with the machine's own housekeeping; the sweep logs a
-%% count instead. Operator-initiated erasure - `asobi_player_erase:run/1,2` -
-%% audits, because there a person asked.
+-moduledoc """
+Opt-in sweeper for stale, unclaimed guest accounts.
+
+Retention is operator policy, never a core default: a sweep does nothing unless
+guest auth is on and `guest_reap_after` (a number of seconds) is configured,
+both read at sweep time. Leave it unset for permanent guests. It only removes
+guests that were never claimed (no password and no non-device identity), so an
+upgraded account is never touched.
+
+Stale means inactive, not old. The predicate is the guest identity's
+`updated_at`, which `asobi_guest_controller` refreshes every time a device
+resumes its player, so `guest_reap_after` reads as "not seen for N seconds".
+An unclaimed account is the normal steady state for device auth, so account age
+says nothing about whether anyone is still using it.
+
+The deletion itself belongs to `m:asobi_player_erase`; this module owns guest
+retention policy and re-checks, inside the deleting transaction, that each
+guest is still unclaimed.
+
+A sweep writes no audit rows. It is an automated pass over up to 500 accounts at
+a time, so it logs a count instead. Operator-initiated erasure,
+`m:asobi_player_erase` and `m:asobi_guest_purge`, audits, because there a person
+asked.
+""".
 
 -export([start_link/0, sweep_now/0, cached_unlinked_count/0, unclaimed_guest/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
@@ -56,6 +44,7 @@
 %% guest_auth lives in an application that starts after asobi, so the flag was
 %% always false at that moment and the reaper never ran at all. Reading it
 %% lazily also self-corrects when the flag is set later, e.g. a bundle reload.
+-doc "Starts the reaper, registered locally as `asobi_guest_reaper`.".
 -spec start_link() -> {ok, pid()} | {error, term()}.
 start_link() ->
     case gen_server:start_link({local, ?MODULE}, ?MODULE, [], []) of
@@ -63,13 +52,14 @@ start_link() ->
         {error, _} = Error -> Error
     end.
 
-%% For tests/ops: run a sweep synchronously.
+-doc "Runs a sweep now and waits for it, returning how many guests it erased.".
 -spec sweep_now() -> {ok, non_neg_integer()}.
 sweep_now() ->
     case gen_server:call(?MODULE, sweep, 30000) of
         {ok, N} when is_integer(N), N >= 0 -> {ok, N}
     end.
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     _ = ensure_count_cache(),
@@ -91,9 +81,14 @@ ensure_count_cache() ->
             Tid
     end.
 
-%% Read the cached count, refreshing on miss/expiry. Falls back to a live count
-%% (uncached) if the table isn't up yet, so it is safe to call before the reaper
-%% has started. Returns `unknown` on a query failure so the caller fails closed.
+-doc """
+The number of unclaimed guests, from a short-TTL cache.
+
+Read by the guest create path's cap check, so a create storm cannot turn it into
+a full-table count per request. Refreshes on a miss or expiry, and falls back to
+an uncached count if the reaper has not started. Returns `unknown` on a query
+failure, which is cached too, so the caller fails closed.
+""".
 -spec cached_unlinked_count() -> non_neg_integer() | unknown.
 cached_unlinked_count() ->
     Now = erlang:monotonic_time(millisecond),
@@ -147,16 +142,19 @@ live_unlinked_count() ->
             unknown
     end.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call(sweep, _From, State) ->
     {reply, {ok, run_sweep()}, State};
 handle_call(_Req, _From, State) ->
     {reply, ok, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(sweep, State) ->
     _ = run_sweep(),

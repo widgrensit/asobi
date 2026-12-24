@@ -48,6 +48,10 @@ load a specific script and pin its base directory for `require`.
 
 -export_type([pre_install/0]).
 
+-doc """
+A hook run on the sandboxed state after setup and before the script body is
+evaluated, returning the state to evaluate the script against. See `new/3`.
+""".
 -type pre_install() :: fun((dynamic()) -> dynamic()).
 
 -include_lib("kernel/include/file.hrl").
@@ -277,18 +281,24 @@ release of a default-off flag.
 new(ScriptPath) ->
     new_copied(ScriptPath, ?DEFAULT_INIT_TIMEOUT_MS, fun(St) -> St end).
 
+-doc "Like `new/1`, with a wall-clock budget of `TimeoutMs` for evaluating the script body.".
 -spec new(binary() | string(), non_neg_integer()) -> {ok, dynamic()} | {error, term()}.
 new(ScriptPath, TimeoutMs) ->
     new_copied(ScriptPath, TimeoutMs, fun(St) -> St end).
 
-%% Lua closures capture `_ENV` at compile time, so any global installed
-%% AFTER the script chunk is evaluated is invisible to functions the
-%% script defined. The `PreInstall` hook runs between sandbox setup and
-%% script eval — that is the only window in which adding tables to `_G`
-%% (e.g. the `game.*` API) makes them reachable from every callback the
-%% script defines, including `handle_input` which doesn't go through a
-%% spawn round-trip (it is not a sandbox boundary, see
-%% guides/security-trust-model.md).
+-doc """
+Loads the script at `ScriptPath` into a sandboxed state, running `PreInstall` on
+the state before the script body is evaluated within `TimeoutMs`.
+
+Lua closures capture `_ENV` when they are compiled, so a global installed after
+the script body runs is invisible to the functions the script defined. The hook
+is the one window in which adding tables to `_G`, such as the `game.*` API,
+makes them reachable from every callback.
+
+Under `lua_vm_mode` `owned` the returned state is a handle to an
+`m:asobi_lua_vm` process that owns the loaded state; otherwise it is the Luerl
+state itself.
+""".
 -spec new(binary() | string(), non_neg_integer(), pre_install()) ->
     {ok, dynamic()} | {error, term()}.
 new(ScriptPath, TimeoutMs, PreInstall) when is_function(PreInstall, 1) ->
@@ -356,6 +366,14 @@ do_inline(Code, St) ->
         error:Reason -> {error, Reason}
     end.
 
+-doc """
+Evaluates the Lua chunk `Code` against `St` within `TimeoutMs` and returns the
+new state.
+
+On a plain state the chunk runs in a bounded worker process, and an overrun
+returns an error and leaves `St` untouched. On an owned VM handle it runs in
+the VM, and an overrun stops the VM.
+""".
 -spec do_with_timeout(string() | binary(), dynamic(), non_neg_integer()) ->
     {ok, dynamic()} | {error, term()}.
 do_with_timeout(Code, St, TimeoutMs) ->
@@ -376,6 +394,10 @@ do_with_timeout(Code, St, TimeoutMs) ->
             bounded_eval(fun() -> do_inline(Code, St) end, TimeoutMs)
     end.
 
+-doc """
+A hardened Luerl state with no script attached. `require/1` is disabled, since
+there is no base directory to resolve names against.
+""".
 -spec init_sandboxed() -> dynamic().
 init_sandboxed() ->
     %% No script → no base dir → require is disabled. Used by
@@ -383,12 +405,12 @@ init_sandboxed() ->
     %% plain table and don't need to compose other files.
     sandboxed_state(undefined).
 
-%% Whether a top-level global names a callable in the script. Optional
-%% callbacks (spawn_templates, terrain_provider, phases, generate_world, ...)
-%% are only ever called when this is true - call/3,4 cannot itself tell
-%% "the script never defined this" apart from "the script defined it and it
-%% raised", since Luerl's undefined-global call and a runtime error both
-%% surface as the same {error, {lua_error, _}} shape.
+-doc """
+Whether the top-level global `FuncName` is a function in the script.
+
+Optional callbacks are only called when this is true: `call/3` and `call/4`
+cannot tell a function the script never defined apart from one that raised.
+""".
 -spec is_defined(atom(), dynamic()) -> boolean().
 is_defined(FuncName, St) ->
     case asobi_lua_vm:is_handle(St) of
@@ -442,6 +464,7 @@ decode(Ref, St) ->
             end
     end.
 
+-doc "`luerl:get_table_key/3`, on a plain state or an owned VM handle.".
 -spec get_table_key(dynamic(), dynamic(), dynamic()) -> {ok, term(), dynamic()} | term().
 get_table_key(Tab, Key, St) ->
     case asobi_lua_vm:is_handle(St) of
@@ -454,6 +477,7 @@ get_table_key(Tab, Key, St) ->
             end
     end.
 
+-doc "`luerl:get_table_keys/2`, on a plain state or an owned VM handle.".
 -spec get_table_keys([dynamic()], dynamic()) -> {ok, term(), dynamic()} | term().
 get_table_keys(Path, St) ->
     case asobi_lua_vm:is_handle(St) of
@@ -466,6 +490,7 @@ get_table_keys(Path, St) ->
             end
     end.
 
+-doc "`luerl:set_table_keys/3`, on a plain state or an owned VM handle.".
 -spec set_table_keys([dynamic()], dynamic(), dynamic()) -> {ok, dynamic()} | term().
 set_table_keys(Path, Value, St) ->
     case asobi_lua_vm:is_handle(St) of
@@ -478,6 +503,13 @@ set_table_keys(Path, Value, St) ->
             end
     end.
 
+-doc """
+Calls the Lua function at `FuncPath` (a global name, or a path of table keys)
+with `Args`, returning its results and the new state.
+
+On a plain state there is no time budget; use `call/4` for script-author code.
+On an owned VM handle the call is bounded by a default timeout.
+""".
 -spec call(atom() | [atom() | binary()], [term()], dynamic()) ->
     {ok, [term()], dynamic()} | {error, term()}.
 call(FuncName, Args, St) when is_atom(FuncName) ->
@@ -519,6 +551,13 @@ inline_call(FuncPath, Args, St) ->
             {error, {call_failed, BinPath}}
     end.
 
+-doc """
+Like `call/3`, bounded by a wall-clock budget of `TimeoutMs`, and on a plain
+state by heap and reduction budgets too.
+
+An overrun returns `{error, timeout}`, `{error, heap_exhausted}` or
+`{error, reductions_exhausted}` and leaves a plain state untouched.
+""".
 -spec call(atom() | [atom() | binary()], [term()], dynamic(), non_neg_integer()) ->
     {ok, [term()], dynamic()} | {error, timeout | heap_exhausted | term()}.
 call(FuncPath, Args, St, TimeoutMs) ->

@@ -1,4 +1,13 @@
 -module(asobi_sup).
+-moduledoc """
+asobi's top-level supervisor, `one_for_one`.
+
+In the default `engine` role it starts the engine's children: rate limiting,
+OIDC providers, the auth cache, cluster discovery, player sessions, matches,
+worlds, the matchmaker, the Lua runtime, extensions and the rest. In the
+`dgram_gw` role it starts nothing; the datagram gateway's tree belongs to its
+own application. The role is read from the `asobi` application's `role` key.
+""".
 -behaviour(supervisor).
 
 -include_lib("kernel/include/logger.hrl").
@@ -9,10 +18,12 @@
 -export([ensure_oidc_providers/0]).
 -endif.
 
+-doc "Starts the supervisor, registered locally as `asobi_sup`.".
 -spec start_link() -> supervisor:startlink_ret().
 start_link() ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
+-doc false.
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
     SupFlags = #{

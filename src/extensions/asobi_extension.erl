@@ -198,6 +198,7 @@ letting it reach a client as a mystery.
 -doc "A `game.<ns>` table, without the `game.` root.".
 -type lua_namespace() :: binary().
 
+-doc "The `game.*` bindings this extension installs, by namespace and function name.".
 -type lua() :: #{lua_namespace() => #{binary() => lua_function()}}.
 
 -doc """
@@ -222,11 +223,23 @@ table at all, so the binding would install nothing.
     vms := [asobi_lua_surface:vm_kind()]
 }.
 
+-doc """
+The type one positional argument of a Lua binding is decoded to before the
+binding is called. `any` passes the value through.
+""".
 -type lua_arg() :: binary | integer | number | boolean | table | any.
 
 -doc "A name claimed in one namespace: a table, an RPC prefix, a Lua namespace or a queue.".
 -type token() :: binary().
 
+-doc """
+The names this extension claims, per kind.
+
+Naming a kind asserts the whole set for that kind: a claim derived from the
+extension's own code (its `rpc/0` prefixes, `lua/0` namespaces, schema tables,
+worker queues or `routes/0` paths) that is not listed is refused at build time.
+A kind left out is not asserted. See the [Extensions](extensions.md) guide.
+""".
 -type owns() :: #{
     tables => [token()],
     rpc => [token()],
@@ -497,12 +510,28 @@ That trade is accepted - method behaviour follows HTTP rather than hiding.
 """.
 -callback routes() -> [route()].
 
+-doc "The extension's name and contract version. The only required callback.".
 -callback info() -> info().
+-doc "The RPC methods this extension serves. See `t:rpc/0`.".
 -callback rpc() -> rpc().
+-doc """
+The `game.<ns>.*` bindings this extension installs into Lua VMs. See
+`t:lua_function/0`.
+""".
 -callback lua() -> lua().
+-doc """
+Child specs for asobi to supervise under `m:asobi_extension_sup`, started in the
+order returned, after migrations have completed.
+""".
 -callback sup() -> [supervisor:child_spec()].
+-doc """
+The names this extension claims: tables, RPC prefixes, Lua namespaces, job
+queues and HTTP paths. See `t:owns/0`.
+""".
 -callback owns() -> owns().
+-doc "The error codes this extension mints. See `t:codes/0`.".
 -callback codes() -> codes().
+-doc "The operator actions this extension serves on the ops plane. See `t:ops/0`.".
 -callback ops() -> ops().
 
 -optional_callbacks([

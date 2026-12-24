@@ -1,4 +1,13 @@
 -module(asobi_repo).
+-moduledoc """
+asobi's kura repository: the one `kura_repo` every core module and extension
+reads and writes the database through.
+
+Each function delegates to kura's `kura_repo_worker` with this repo, so the
+semantics are kura's. The connection and backend are configured in the `kura`
+application environment (`{repo, asobi_repo}`); see the
+[Getting started](getting-started.md) guide.
+""".
 -behaviour(kura_repo).
 
 -include_lib("kura/include/kura.hrl").
@@ -25,6 +34,7 @@
     increment/3
 ]).
 
+-doc false.
 -spec otp_app() -> asobi.
 otp_app() -> asobi.
 
@@ -44,54 +54,76 @@ only and does not restate an ordering kura already derives.
 migration_apps() ->
     [App || #{app := App} <- asobi_extensions:resolve()].
 
+-doc "Runs a query and returns every matching row.".
 -spec all(#kura_query{}) -> {ok, [map()]} | {error, term()}.
 all(Q) -> kura_repo_worker:all(?MODULE, Q).
 
+-doc "Runs an aggregate (`count`, `sum`, `avg`, `min` or `max`) over a query.".
 -spec aggregate(#kura_query{}, count | {count | sum | avg | min | max, atom()}) ->
     {ok, term()} | {error, term()}.
 aggregate(Q, Agg) -> kura_repo_worker:aggregate(?MODULE, Q, Agg).
 
+-doc "Fetches one record of `Schema` by primary key, or `{error, not_found}`.".
 -spec get(module(), term()) -> {ok, map()} | {error, term()}.
 get(Schema, Id) -> kura_repo_worker:get(?MODULE, Schema, Id).
 
+-doc """
+Inserts a record from a changeset. A failed changeset comes back as `{error,
+Changeset}`.
+""".
 -spec insert(#kura_changeset{}) -> {ok, map()} | {error, term()}.
 insert(CS) -> kura_repo_worker:insert(?MODULE, CS).
 
+-doc "Like `insert/1`, with kura insert options such as `on_conflict`.".
 -spec insert(#kura_changeset{}, map()) -> {ok, map()} | {error, term()}.
 insert(CS, Opts) -> kura_repo_worker:insert(?MODULE, CS, Opts).
 
+-doc "Updates a record from a changeset.".
 -spec update(#kura_changeset{}) -> {ok, map()} | {error, term()}.
 update(CS) -> kura_repo_worker:update(?MODULE, CS).
 
+-doc "Deletes the record a changeset was built from.".
 -spec delete(#kura_changeset{}) -> {ok, map()} | {error, term()}.
 delete(CS) -> kura_repo_worker:delete(?MODULE, CS).
 
+-doc "Deletes `Record`, a loaded row of `Schema`.".
 -spec delete(module(), map()) -> {ok, map()} | {error, term()}.
 delete(Schema, Record) ->
     CS = kura_changeset:cast(Schema, Record, #{}, []),
     kura_repo_worker:delete(?MODULE, CS).
 
+-doc "Sets `Updates` on every row a query matches and returns how many rows changed.".
 -spec update_all(#kura_query{}, map()) -> {ok, non_neg_integer()} | {error, term()}.
 update_all(Q, Updates) -> kura_repo_worker:update_all(?MODULE, Q, Updates).
 
+-doc "Deletes every row a query matches and returns how many were deleted.".
 -spec delete_all(#kura_query{}) -> {ok, non_neg_integer()} | {error, term()}.
 delete_all(Q) -> kura_repo_worker:delete_all(?MODULE, Q).
 
+-doc """
+Inserts a list of entries of `Schema` in one statement and returns how many were
+inserted. Every entry must set the same fields.
+""".
 -spec insert_all(module(), [map()]) -> {ok, non_neg_integer()} | {error, term()}.
 insert_all(Schema, Entries) -> kura_repo_worker:insert_all(?MODULE, Schema, Entries).
 
+-doc "Whether any row matches a query.".
 -spec exists(#kura_query{}) -> {ok, boolean()} | {error, term()}.
 exists(Q) -> kura_repo_worker:exists(?MODULE, Q).
 
+-doc "Re-fetches `Record`, a row of `Schema`, from the database by its primary key.".
 -spec reload(module(), map()) -> {ok, map()} | {error, term()}.
 reload(Schema, Record) -> kura_repo_worker:reload(?MODULE, Schema, Record).
 
+-doc "Runs `Fun` inside a database transaction and returns its result.".
 -spec transaction(fun()) -> term().
 transaction(Fun) -> kura_repo_worker:transaction(?MODULE, Fun).
 
+-doc "Runs a `kura_multi` pipeline inside one transaction.".
 -spec multi(kura_multi:t()) -> {ok, map()} | {error, atom(), term(), map()}.
 multi(M) -> kura_repo_worker:multi(?MODULE, M).
 
+-doc "Loads the named associations of `Schema` onto one record or a list of records.".
 -spec preload(module(), map() | [map()], [atom()]) -> map() | [map()].
 preload(Schema, Records, Assocs) -> kura_repo_worker:preload(?MODULE, Schema, Records, Assocs).
 

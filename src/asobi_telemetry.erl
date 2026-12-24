@@ -1,4 +1,13 @@
 -module(asobi_telemetry).
+-moduledoc """
+asobi's `telemetry` events, one emitter function per event.
+
+Every event carries a `count` measurement. `events/0` is the full list of event
+names, for a consumer that attaches to the whole surface; `setup/0` attaches a
+handler that logs each event at debug level. See the
+[Observability](observability.md) guide for what each event means and which
+metadata is safe as a metric label.
+""".
 -include_lib("kernel/include/logger.hrl").
 
 -export([setup/0]).
@@ -33,8 +42,11 @@
 -export([anticheat_violation/3]).
 -export([game_error/1, game_error/2]).
 
-%% Categories of game-code error. A fixed literal set on purpose - never derive
-%% Kind from untrusted input (atom-table exhaustion). Extend as categories arise.
+-doc """
+A category of game-code error, the `kind` of an `[asobi, error]` event.
+
+A fixed literal set on purpose: a kind is never derived from untrusted input.
+""".
 -type game_error_kind() ::
     lua_error
     | unknown_spawn_template
@@ -123,6 +135,10 @@ events() ->
         [asobi, auth_cache, sweep]
     ] ++ asobi_dgram_telemetry:events().
 
+-doc """
+Attaches a handler to every event in `events/0` that logs it at debug level.
+Called once at application start.
+""".
 -spec setup() -> ok.
 setup() ->
     ok = telemetry:attach_many(
@@ -135,24 +151,31 @@ setup() ->
 
 %% --- Match Events ---
 
+-doc "Emits `[asobi, match, started]`. Metadata `match_id`, `mode`.".
 -spec match_started(binary(), binary() | undefined) -> ok.
 match_started(MatchId, Mode) ->
     telemetry:execute([asobi, match, started], #{count => 1}, #{
         match_id => MatchId, mode => Mode
     }).
 
+-doc """
+Emits `[asobi, match, finished]` with `duration_ms`. Metadata `match_id`,
+`result`.
+""".
 -spec match_finished(binary(), pos_integer(), map()) -> ok.
 match_finished(MatchId, DurationMs, Result) ->
     telemetry:execute([asobi, match, finished], #{duration_ms => DurationMs, count => 1}, #{
         match_id => MatchId, result => Result
     }).
 
+-doc "Emits `[asobi, match, player_joined]`. Metadata `match_id`, `player_id`.".
 -spec match_player_joined(binary(), binary()) -> ok.
 match_player_joined(MatchId, PlayerId) ->
     telemetry:execute([asobi, match, player_joined], #{count => 1}, #{
         match_id => MatchId, player_id => PlayerId
     }).
 
+-doc "Emits `[asobi, match, player_left]`. Metadata `match_id`, `player_id`.".
 -spec match_player_left(binary(), binary()) -> ok.
 match_player_left(MatchId, PlayerId) ->
     telemetry:execute([asobi, match, player_left], #{count => 1}, #{
@@ -161,30 +184,41 @@ match_player_left(MatchId, PlayerId) ->
 
 %% --- World Events ---
 
+-doc "Emits `[asobi, world, started]`. Metadata `world_id`, `mode`.".
 -spec world_started(binary(), binary() | undefined) -> ok.
 world_started(WorldId, Mode) ->
     telemetry:execute([asobi, world, started], #{count => 1}, #{
         world_id => WorldId, mode => Mode
     }).
 
+-doc """
+Emits `[asobi, world, finished]` with `duration_ms`. Metadata `world_id`,
+`result`.
+""".
 -spec world_finished(binary(), pos_integer(), map()) -> ok.
 world_finished(WorldId, DurationMs, Result) ->
     telemetry:execute([asobi, world, finished], #{duration_ms => DurationMs, count => 1}, #{
         world_id => WorldId, result => Result
     }).
 
+-doc "Emits `[asobi, world, player_joined]`. Metadata `world_id`, `player_id`.".
 -spec world_player_joined(binary(), binary()) -> ok.
 world_player_joined(WorldId, PlayerId) ->
     telemetry:execute([asobi, world, player_joined], #{count => 1}, #{
         world_id => WorldId, player_id => PlayerId
     }).
 
+-doc "Emits `[asobi, world, player_left]`. Metadata `world_id`, `player_id`.".
 -spec world_player_left(binary(), binary()) -> ok.
 world_player_left(WorldId, PlayerId) ->
     telemetry:execute([asobi, world, player_left], #{count => 1}, #{
         world_id => WorldId, player_id => PlayerId
     }).
 
+-doc """
+Emits `[asobi, world, phase_changed]`. Metadata `world_id`, `from_phase`,
+`to_phase`.
+""".
 -spec world_phase_changed(binary(), binary(), binary()) -> ok.
 world_phase_changed(WorldId, FromPhase, ToPhase) ->
     telemetry:execute([asobi, world, phase_changed], #{count => 1}, #{
@@ -316,23 +350,34 @@ lua_state_size(Meta, Words) when is_map(Meta) ->
 
 %% --- Matchmaker Events ---
 
+-doc """
+Emits `[asobi, matchmaker, queued]`: a player joined the queue. Metadata
+`player_id`, `mode`.
+""".
 -spec matchmaker_queued(binary(), binary() | undefined) -> ok.
 matchmaker_queued(PlayerId, Mode) ->
     telemetry:execute([asobi, matchmaker, queued], #{count => 1}, #{
         player_id => PlayerId, mode => Mode
     }).
 
-%% An `add' that returned the caller's existing ticket instead of minting one,
-%% per the (player, mode) self-match guard (asobi#230). That branch emitted
-%% nothing before, so a queue that never paired looked identical to an idle one.
-%% A hint rather than a diagnosis - a double-tapped "find match" dedupes exactly
-%% like two clients sharing an identity.
+-doc """
+Emits `[asobi, matchmaker, deduped]`: a matchmaker add returned the player's
+existing ticket for the mode instead of minting a new one. Metadata
+`player_id`, `mode`.
+
+A hint rather than a diagnosis: a double-tapped "find match" dedupes exactly
+like two clients sharing an identity.
+""".
 -spec matchmaker_deduped(binary(), binary()) -> ok.
 matchmaker_deduped(PlayerId, Mode) ->
     telemetry:execute([asobi, matchmaker, deduped], #{count => 1}, #{
         player_id => PlayerId, mode => Mode
     }).
 
+-doc """
+Emits `[asobi, matchmaker, removed]`: a ticket left the queue. Metadata
+`player_id`, `reason`.
+""".
 -spec matchmaker_removed(binary(), atom()) -> ok.
 matchmaker_removed(PlayerId, Reason) ->
     telemetry:execute([asobi, matchmaker, removed], #{count => 1}, #{
@@ -356,6 +401,11 @@ matchmaker_dropped(Mode, Reason) ->
         mode => Mode, reason => Reason
     }).
 
+-doc """
+Emits `[asobi, matchmaker, formed]` with `player_count` and `wait_ms`, the
+group's average time in the queue: a match was formed and started. Metadata
+`mode`.
+""".
 -spec matchmaker_formed(binary(), pos_integer(), pos_integer()) -> ok.
 matchmaker_formed(Mode, PlayerCount, WaitMs) ->
     telemetry:execute(
@@ -366,6 +416,11 @@ matchmaker_formed(Mode, PlayerCount, WaitMs) ->
         #{mode => Mode}
     ).
 
+-doc """
+Emits `[asobi, matchmaker, failed]` with `player_count`: the match or world
+for a matched group could not be started, or joining its players to it crashed.
+Metadata `mode`.
+""".
 -spec matchmaker_failed(binary(), non_neg_integer()) -> ok.
 matchmaker_failed(Mode, PlayerCount) ->
     telemetry:execute(
@@ -376,12 +431,17 @@ matchmaker_failed(Mode, PlayerCount) ->
 
 %% --- Session Events ---
 
+-doc "Emits `[asobi, session, connected]`. Metadata `player_id`.".
 -spec session_connected(binary()) -> ok.
 session_connected(PlayerId) ->
     telemetry:execute([asobi, session, connected], #{count => 1}, #{
         player_id => PlayerId
     }).
 
+-doc """
+Emits `[asobi, session, disconnected]` with `duration_ms`, the session's length.
+Metadata `player_id`.
+""".
 -spec session_disconnected(binary(), pos_integer()) -> ok.
 session_disconnected(PlayerId, DurationMs) ->
     telemetry:execute(
@@ -394,10 +454,12 @@ session_disconnected(PlayerId, DurationMs) ->
 
 %% --- WebSocket Events ---
 
+-doc "Emits `[asobi, ws, connected]`: a WebSocket connection opened.".
 -spec ws_connected() -> ok.
 ws_connected() ->
     telemetry:execute([asobi, ws, connected], #{count => 1}, #{}).
 
+-doc "Emits `[asobi, ws, disconnected]`: a WebSocket connection closed.".
 -spec ws_disconnected() -> ok.
 ws_disconnected() ->
     telemetry:execute([asobi, ws, disconnected], #{count => 1}, #{}).
@@ -427,6 +489,10 @@ baseline.
 binary_wire_refused(Reason) ->
     telemetry:execute([asobi, wire, binary_refused], #{count => 1}, #{reason => Reason}).
 
+-doc """
+Emits `[asobi, ws, connect_rate_limited]`: a WebSocket connect was refused by
+the per-IP rate limit. Metadata `peer_ip`.
+""".
 -spec ws_connect_rate_limited(binary()) -> ok.
 ws_connect_rate_limited(PeerIp) ->
     telemetry:execute(
@@ -447,6 +513,10 @@ rehome_rate_limited(PlayerId) ->
         [asobi, rehome, rate_limited], #{count => 1}, #{player_id => PlayerId}
     ).
 
+-doc """
+Emits `[asobi, ws, idle_auth_timeout]`: a WebSocket connection was closed for
+not authenticating in time.
+""".
 -spec ws_idle_auth_timeout() -> ok.
 ws_idle_auth_timeout() ->
     telemetry:execute([asobi, ws, idle_auth_timeout], #{count => 1}, #{}).
@@ -456,13 +526,15 @@ ws_idle_auth_timeout() ->
 ws_origin_rejected() ->
     telemetry:execute([asobi, ws, origin_rejected], #{count => 1}, #{}).
 
-%% asobi#478: a client sent input wrapped as a sole `data` key, the deprecated
-%% compat shape. Counted so the carve-out's removal can be scheduled against real
-%% traffic instead of guesswork.
+-doc """
+Emits `[asobi, ws, legacy_input_unwrap]`: a client sent input wrapped as a sole
+`data` key, the deprecated compatibility shape.
+""".
 -spec ws_legacy_input_unwrap() -> ok.
 ws_legacy_input_unwrap() ->
     telemetry:execute([asobi, ws, legacy_input_unwrap], #{count => 1}, #{}).
 
+-doc "Emits `[asobi, anticheat, violation]`. Metadata `player_id`, `type`, `details`.".
 -spec anticheat_violation(binary(), atom(), map()) -> ok.
 anticheat_violation(PlayerId, Type, Details) ->
     telemetry:execute(
@@ -491,22 +563,32 @@ game_error(Kind, Details) ->
 game_error(Kind) ->
     game_error(Kind, #{}).
 
+-doc "Emits `[asobi, ws, message_in]` for an inbound WebSocket message. Metadata `type`.".
 -spec ws_message_in(binary()) -> ok.
 ws_message_in(Type) ->
     telemetry:execute([asobi, ws, message_in], #{count => 1}, #{type => Type}).
 
+-doc """
+Emits `[asobi, ws, message_out]` for an outbound WebSocket message. Metadata
+`type`.
+""".
 -spec ws_message_out(binary()) -> ok.
 ws_message_out(Type) ->
     telemetry:execute([asobi, ws, message_out], #{count => 1}, #{type => Type}).
 
 %% --- Economy Events ---
 
+-doc """
+Emits `[asobi, economy, transaction]` with `amount`. Metadata `player_id`,
+`currency`, `reason`.
+""".
 -spec economy_transaction(binary(), binary(), integer(), binary()) -> ok.
 economy_transaction(PlayerId, Currency, Amount, Reason) ->
     telemetry:execute([asobi, economy, transaction], #{amount => Amount, count => 1}, #{
         player_id => PlayerId, currency => Currency, reason => Reason
     }).
 
+-doc "Emits `[asobi, store, purchase]` with `cost`. Metadata `player_id`, `item_id`.".
 -spec store_purchase(binary(), binary(), integer()) -> ok.
 store_purchase(PlayerId, ItemId, Cost) ->
     telemetry:execute([asobi, store, purchase], #{cost => Cost, count => 1}, #{
@@ -515,6 +597,7 @@ store_purchase(PlayerId, ItemId, Cost) ->
 
 %% --- Chat Events ---
 
+-doc "Emits `[asobi, chat, message_sent]`. Metadata `channel_id`, `sender_id`.".
 -spec chat_message_sent(binary(), binary()) -> ok.
 chat_message_sent(ChannelId, SenderId) ->
     telemetry:execute([asobi, chat, message_sent], #{count => 1}, #{
@@ -523,18 +606,21 @@ chat_message_sent(ChannelId, SenderId) ->
 
 %% --- Vote Events ---
 
+-doc "Emits `[asobi, vote, started]`. Metadata `vote_id`, `method`.".
 -spec vote_started(binary(), binary()) -> ok.
 vote_started(VoteId, Method) ->
     telemetry:execute([asobi, vote, started], #{count => 1}, #{
         vote_id => VoteId, method => Method
     }).
 
+-doc "Emits `[asobi, vote, cast]`. Metadata `vote_id`, `player_id`.".
 -spec vote_cast(binary(), binary()) -> ok.
 vote_cast(VoteId, PlayerId) ->
     telemetry:execute([asobi, vote, cast], #{count => 1}, #{
         vote_id => VoteId, player_id => PlayerId
     }).
 
+-doc "Emits `[asobi, vote, resolved]` with `duration_ms`. Metadata `vote_id`, `result`.".
 -spec vote_resolved(binary(), pos_integer(), map()) -> ok.
 vote_resolved(VoteId, DurationMs, Result) ->
     telemetry:execute([asobi, vote, resolved], #{duration_ms => DurationMs, count => 1}, #{
@@ -543,20 +629,24 @@ vote_resolved(VoteId, DurationMs, Result) ->
 
 %% --- Auth Cache Events ---
 
+-doc "Emits `[asobi, auth_cache, hit]`. Metadata `kind`, `positive` or `negative`.".
 -spec auth_cache_hit(positive | negative) -> ok.
 auth_cache_hit(Kind) ->
     telemetry:execute([asobi, auth_cache, hit], #{count => 1}, #{kind => Kind}).
 
+-doc "Emits `[asobi, auth_cache, miss]`. Metadata `kind`, `positive` or `negative`.".
 -spec auth_cache_miss(positive | negative) -> ok.
 auth_cache_miss(Kind) ->
     telemetry:execute([asobi, auth_cache, miss], #{count => 1}, #{kind => Kind}).
 
+-doc "Emits `[asobi, auth_cache, sweep]`: the auth cache swept its expired entries.".
 -spec auth_cache_sweep() -> ok.
 auth_cache_sweep() ->
     telemetry:execute([asobi, auth_cache, sweep], #{count => 1}, #{}).
 
 %% --- Internal ---
 
+-doc false.
 -spec handle_event(
     telemetry:event_name(),
     telemetry:event_measurements(),

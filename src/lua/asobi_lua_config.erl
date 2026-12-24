@@ -98,6 +98,14 @@ names = {"Spark", "Blitz", "Volt"}
 -export([safe_join/2]).
 -endif.
 
+-doc """
+Reads the game directory (`game_dir`, default `/app/game`) and hands the modes,
+`guest_auth` and `registration` it declares to `asobi_game_config:apply_config/1`.
+
+A directory with neither `config.lua` nor `match.lua` declares no modes. If the
+mode scripts fail to load, the declared auth posture is still applied and the
+error is returned.
+""".
 -spec maybe_load_game_config() -> ok | {error, term()}.
 maybe_load_game_config() ->
     GameDirStr = game_dir(),
@@ -113,11 +121,13 @@ maybe_load_game_config() ->
             Err
     end.
 
-%% Refresh only the game_modes registry from the mode scripts, WITHOUT
-%% re-deriving guest_auth or the registration posture. The config watcher
-%% (asobi#232) calls this on a live mode-shape edit, so auth posture (ADR
-%% 0004's two-key AND, and the signup gate) stays a boot-only decision that a
-%% bundle write cannot flip at runtime.
+-doc """
+Re-reads only the mode scripts and replaces the script layer of the mode
+registry, leaving `guest_auth` and the registration posture alone.
+
+The config watcher calls this on a live edit, so auth posture stays a boot-time
+decision that a bundle write cannot flip at runtime.
+""".
 -spec reload_game_modes() -> ok | {error, term()}.
 reload_game_modes() ->
     case read_modes(game_dir()) of
@@ -147,25 +157,27 @@ read_modes(GameDir) ->
 game_dir() ->
     to_string(application:get_env(asobi, game_dir, ~"/app/game")).
 
-%% The game opts into anonymous guest auth by declaring `guest_auth = true` in
-%% its config script (config.lua for multi-mode, else match.lua). We read that
-%% global and hand it to core, which owns the flag; the operator still has to
-%% supply a >= 32-byte guest_verifier_pepper, so guest auth is on iff BOTH
-%% agree (ADR 0004). Best-effort: any error just leaves the flag at its `false`
-%% default. The write lands in the script layer, so an operator that sets
-%% `guest_auth` in sys.config overrides whatever the bundle declares, in both
-%% directions (ADR 0014). Shared with asobi_engine's bundle loader so managed
-%% cloud behaves the same.
+-doc """
+Applies the `guest_auth` the game in `GameDir` declares (in `config.lua`, else
+`match.lua`) to the script layer, and nothing else.
+
+Guest auth is on only if the operator also supplies a guest verifier pepper,
+and an operator `guest_auth` in `sys.config` overrides the bundle either way.
+A game that declares nothing, or whose script cannot be read, declares `false`.
+Shared with asobi_engine's bundle loader.
+""".
 -spec apply_guest_auth(string() | binary()) -> ok.
 apply_guest_auth(GameDir) ->
     asobi_game_config:apply_config(
         maps:with([guest_auth], declared_config(GameDir))
     ).
 
-%% Registration posture (ADR 0002) used to be reachable only through the
-%% release's sys.config, which no engine-hosted game can edit - so every hosted
-%% game silently ran the `open` default (asobi_lua#122). Shared with
-%% asobi_engine's bundle loader so managed cloud behaves the same.
+-doc """
+Applies the `registration` posture the game in `GameDir` declares to the script
+layer read by `m:asobi_registration`, and nothing else. An operator
+`registration` in `sys.config` still wins. Shared with asobi_engine's bundle
+loader.
+""".
 -spec apply_registration_mode(string() | binary()) -> ok.
 apply_registration_mode(GameDir) ->
     asobi_game_config:apply_config(

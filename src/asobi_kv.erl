@@ -52,10 +52,12 @@ not usable for "this ship just took 40 damage" (widgrensit/asobi#572).
 -define(DEFAULT_MAX_KEYS, 100_000).
 -define(CALL_TIMEOUT, 5_000).
 
+-doc "The world or match a key belongs to. Two scopes never share a key.".
 -type scope() :: binary().
 
 %% --- Public API ---
 
+-doc "Starts the store, registered locally as `asobi_kv`, and creates its ETS table.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -84,10 +86,20 @@ get(Scope, Collection, Key) ->
         error:badarg -> not_found
     end.
 
+-doc "Like `set/5`, with the default TTL (`kv_ttl_seconds`, an hour unless configured).".
 -spec set(scope(), binary(), binary(), map()) -> ok | {error, term()}.
 set(Scope, Collection, Key, Value) ->
     set(Scope, Collection, Key, Value, default_ttl()).
 
+-doc """
+Writes `Value` at a key, replacing any existing value, and sets its expiry to
+`TtlSeconds` from now.
+
+Returns `{error, kv_full}` for a new key once the store holds `kv_max_keys`
+entries (100 000 by default); an existing key is always writable. Returns
+`{error, kv_unavailable}` or `{error, kv_timeout}` if the server cannot be
+reached.
+""".
 -spec set(scope(), binary(), binary(), map(), pos_integer()) -> ok | {error, term()}.
 set(Scope, Collection, Key, Value, TtlSeconds) when is_map(Value) ->
     call_unit({set, {Scope, Collection, Key}, Value, TtlSeconds}).
@@ -104,16 +116,19 @@ and a cast cannot answer that.
 merge(Scope, Collection, Key, Ops) ->
     merge(Scope, Collection, Key, Ops, default_ttl()).
 
+-doc "Like `merge/4`, with an explicit TTL in seconds instead of the default.".
 -spec merge(scope(), binary(), binary(), map(), pos_integer()) -> {ok, map()} | {error, term()}.
 merge(Scope, Collection, Key, Ops, TtlSeconds) when is_map(Ops) ->
     call_map({merge, {Scope, Collection, Key}, Ops, TtlSeconds}).
 
+-doc "Removes a key. Deleting an absent key is `ok`.".
 -spec delete(scope(), binary(), binary()) -> ok | {error, term()}.
 delete(Scope, Collection, Key) ->
     call_unit({delete, {Scope, Collection, Key}}).
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     %% Public and read_concurrency: get/3 reads it straight from the caller.
@@ -123,6 +138,7 @@ init([]) ->
     schedule_sweep(),
     {ok, #{}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({set, Key, Value, TtlSeconds}, _From, State) ->
     case admit(Key) of
@@ -151,10 +167,12 @@ handle_call({delete, Key}, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(sweep, State) ->
     Now = now_ms(),

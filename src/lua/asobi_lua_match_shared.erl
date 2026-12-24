@@ -19,24 +19,31 @@ delegated to it directly.
 
 -define(GET_STATE_TIMEOUT, 100).
 
+-doc false.
 -spec init(map()) -> {ok, map()}.
 init(Config) -> asobi_lua_match:init(Config).
 
+-doc false.
 -spec join(binary(), map()) -> {ok, map()} | {error, term()}.
 join(PlayerId, State) -> asobi_lua_match:join(PlayerId, State).
 
+-doc false.
 -spec join(binary(), map(), map()) -> {ok, map()} | {error, term()}.
 join(PlayerId, Ctx, State) -> asobi_lua_match:join(PlayerId, Ctx, State).
 
+-doc false.
 -spec leave(binary(), map()) -> {ok, map()}.
 leave(PlayerId, State) -> asobi_lua_match:leave(PlayerId, State).
 
+-doc false.
 -spec handle_input(binary(), map(), map()) -> {ok, map()}.
 handle_input(PlayerId, Input, State) -> asobi_lua_match:handle_input(PlayerId, Input, State).
 
+-doc false.
 -spec tick(map()) -> {ok, map()} | {finished, map(), map()}.
 tick(State) -> asobi_lua_match:tick(State).
 
+-doc false.
 -spec get_state(map()) -> map().
 get_state(#{lua_state := LuaSt, game_state := GS}) ->
     case asobi_lua_loader:call(get_state, [GS], LuaSt, ?GET_STATE_TIMEOUT) of
@@ -46,8 +53,10 @@ get_state(#{lua_state := LuaSt, game_state := GS}) ->
             #{}
     end.
 
+-doc false.
 -spec vote_requested(map()) -> {ok, map()} | none.
 vote_requested(State) -> asobi_lua_match:vote_requested(State).
 
+-doc false.
 -spec vote_resolved(binary(), map(), map()) -> {ok, map()}.
 vote_resolved(Template, Result, State) -> asobi_lua_match:vote_resolved(Template, Result, State).

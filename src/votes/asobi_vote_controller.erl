@@ -3,6 +3,11 @@
 
 -export([index/1, show/1]).
 
+-doc """
+`GET /api/v1/matches/:id/votes`: the match's 50 most recent votes, newest first.
+Only a participant of the match may read them; hidden ballots are withheld until
+the vote resolves.
+""".
 -spec index(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 index(#{bindings := #{~"id" := MatchId}, auth_data := #{player_id := PlayerId}} = _Req) when
     is_binary(MatchId), is_binary(PlayerId)
@@ -56,6 +61,7 @@ strip_hidden(#{visibility := ~"hidden", status := S} = Vote) when S =/= ~"resolv
 strip_hidden(Vote) ->
     Vote.
 
+-doc "`GET /api/v1/votes/:id`: one persisted vote, or `vote.not_found`.".
 -spec show(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 show(#{bindings := #{~"id" := VoteId}, auth_data := #{player_id := _PlayerId}} = _Req) ->
     case asobi_repo:get(asobi_vote, VoteId) of

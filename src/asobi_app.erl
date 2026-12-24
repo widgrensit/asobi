@@ -1,10 +1,26 @@
 -module(asobi_app).
+-moduledoc """
+OTP application callback for asobi.
+
+Folds environment-variable configuration into the application environment, then
+starts `m:asobi_sup`. In the engine role it also runs pending migrations,
+registers the Lua game-mode providers and logs the resolved extensions; in the
+datagram-gateway role it suspends the HTTP listener instead. On node shutdown it
+takes the node out of rotation and drains the listeners before the tree stops.
+""".
 -behaviour(application).
 
 -export([start/2, prep_stop/1, stop/1]).
 
 -include_lib("kernel/include/logger.hrl").
 
+-doc """
+The `application` start callback. Folds environment configuration into the
+application environment, prepares the node for its role (`engine` or
+`dgram_gw`) and starts `m:asobi_sup`. In the engine role this runs pending
+migrations, registers the Lua game-mode providers and logs the resolved
+extensions before the supervision tree starts.
+""".
 -spec start(application:start_type(), term()) -> {ok, pid()} | {error, term()}.
 start(_StartType, _StartArgs) ->
     %% Before the router compiles: whether the console routes exist at all is
@@ -112,6 +128,7 @@ report_extensions() ->
 %% draining the listeners here keeps asobi serving until its connections close.
 %% Only on node shutdown: `nova:drain/0` leaves the listeners stopped, which
 %% would break a suite that stops and restarts asobi.
+-doc false.
 -spec prep_stop(term()) -> term().
 prep_stop(State) ->
     case init:get_status() of
@@ -123,6 +140,7 @@ prep_stop(State) ->
     end,
     State.
 
+-doc false.
 -spec stop(term()) -> ok.
 stop(_State) ->
     ok.

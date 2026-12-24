@@ -62,8 +62,17 @@ again every time.
 -define(DEFAULT_LIMIT, 500).
 -define(MAX_LIMIT, 5000).
 
+-doc """
+A UTC datetime: guests whose guest identity was last written at or before it are
+selected.
+""".
 -type cutoff() :: calendar:datetime().
+-doc """
+One condition of a `t:predicate/0`: a column that must be `NULL`, or a raw SQL
+fragment with its parameters.
+""".
 -type condition() :: {atom(), is_nil} | {fragment, binary(), [term()]}.
+-doc "The unclaimed-guest predicate as a kura `WHERE` clause, as `clause/1` returns it.".
 -type predicate() :: {'and', [condition()]}.
 
 -export_type([cutoff/0, predicate/0]).

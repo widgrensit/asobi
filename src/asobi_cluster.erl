@@ -1,4 +1,13 @@
 -module(asobi_cluster).
+-moduledoc """
+Node discovery for a clustered deployment.
+
+A `gen_server` that periodically resolves its peers, by DNS (`strategy => dns`,
+for a Kubernetes headless service) or from a static host list (`strategy =>
+epmd`), and connects to any node it is not already connected to. Peer names
+reuse the current node's base name. It never disconnects a node. See the
+[Clustering](clustering.md) guide.
+""".
 -behaviour(gen_server).
 
 -export([start_link/0]).
@@ -6,6 +15,12 @@
 
 -define(DEFAULT_POLL_INTERVAL, 10000).
 
+-doc """
+Starts the discovery server, registered locally as `asobi_cluster`.
+
+Returns `ignore` when the `asobi` application has no `cluster` key, so the node
+runs standalone.
+""".
 -spec start_link() -> gen_server:start_ret() | ignore.
 start_link() ->
     case application:get_env(asobi, cluster) of
@@ -15,6 +30,7 @@ start_link() ->
             ignore
     end.
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     {ok, Config0} = application:get_env(asobi, cluster),
@@ -23,14 +39,17 @@ init([]) ->
     self() ! discover,
     {ok, #{config => Config, poll_interval => Interval}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, ok, map()}.
 handle_call(_Request, _From, State) ->
     {reply, ok, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(discover, #{config := Config, poll_interval := Interval} = State) ->
     Strategy = maps:get(strategy, Config, dns),
@@ -56,19 +75,19 @@ discover_dns(Hostname) ->
     case inet:getaddrs(binary_to_list(Hostname), inet) of
         {ok, IPs} ->
             BaseName = node_basename(),
-            lists:foreach(
-                fun(IP) when is_tuple(IP) ->
-                    case inet:ntoa(IP) of
-                        Addr when is_list(Addr) ->
-                            % elp:ignore W0023 — bounded by k8s pod count
-                            Node = list_to_atom(BaseName ++ "@" ++ Addr),
-                            maybe_connect(Node);
-                        {error, _} ->
-                            ok
-                    end
-                end,
-                IPs
-            );
+            _ = [connect_ip(BaseName, IP) || IP <- IPs],
+            ok;
+        {error, _} ->
+            ok
+    end.
+
+-spec connect_ip(string(), inet:ip_address()) -> ok.
+connect_ip(BaseName, IP) ->
+    case inet:ntoa(IP) of
+        Addr when is_list(Addr) ->
+            % elp:ignore W0023 — bounded by k8s pod count
+            Node = list_to_atom(BaseName ++ "@" ++ Addr),
+            maybe_connect(Node);
         {error, _} ->
             ok
     end.

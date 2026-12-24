@@ -77,6 +77,10 @@ surfaces with Nova's crash context rather than a legible asobi error.
     routes := [asobi_extension:route()]
 }.
 
+-doc """
+One reason an installed extension set is invalid. `describe/1` renders each as a
+line a human can act on.
+""".
 -type problem() ::
     {bad_manifest, atom(), module(), term()}
     | {duplicate_name, asobi_extension:name(), atom(), atom()}
@@ -111,7 +115,7 @@ namespace must not serve traffic under either.
 """.
 -spec resolve() -> [extension()].
 resolve() ->
-    case persistent_term:get(?KEY, undefined) of
+    case stored(?KEY, undefined) of
         undefined ->
             Extensions = resolve_now(),
             persistent_term:put(?CODES_KEY, error_code_table(Extensions)),
@@ -135,7 +139,7 @@ any request can fail.
 """.
 -spec error_codes() -> #{asobi_error:code() => {pos_integer(), binary()}}.
 error_codes() ->
-    persistent_term:get(?CODES_KEY, #{}).
+    stored(?CODES_KEY, #{}).
 
 -doc """
 Every RPC method the installed extensions declare, as `Method => {M, F, A}`.
@@ -151,7 +155,7 @@ flattening the declared maps together cannot lose an entry.
 """.
 -spec rpc_methods() -> #{asobi_extension:method() => mfa()}.
 rpc_methods() ->
-    persistent_term:get(?RPC_KEY, #{}).
+    stored(?RPC_KEY, #{}).
 
 -doc """
 Every `game.<ns>.<fn>` binding the installed extensions declare, flattened.
@@ -162,7 +166,7 @@ one pass over bindings, not a walk over namespaces.
 """.
 -spec lua_bindings() -> [binding()].
 lua_bindings() ->
-    persistent_term:get(?LUA_KEY, []).
+    stored(?LUA_KEY, []).
 
 -doc """
 The operator action `Extension` declares as `Action`, or `undefined`.
@@ -175,7 +179,7 @@ because they are one outcome: nothing to route to, and nothing to authorise.
 """.
 -spec ops_action(binary(), binary()) -> asobi_extension:ops_entry() | undefined.
 ops_action(Extension, Action) ->
-    maps:get({Extension, Action}, persistent_term:get(?OPS_KEY, #{}), undefined).
+    maps:get({Extension, Action}, stored(?OPS_KEY, #{}), undefined).
 
 -doc """
 Whether a request path (as normalised segments, `trim_all`) is served by a
@@ -193,6 +197,10 @@ is_webhook_path(Segments) ->
         _ ->
             false
     end.
+
+-spec stored(term(), dynamic()) -> dynamic().
+stored(Key, Default) ->
+    persistent_term:get(Key, Default).
 
 pattern_matches([], []) ->
     true;
@@ -951,16 +959,18 @@ validate(Extensions) ->
     Reserved = asobi_extension_reserved:namespaces(),
     Problems =
         duplicate_names(Extensions) ++
-            lists:append([
-                kind_problems(Kind, Extensions, maps:get(Kind, Reserved, []))
-             || Kind <- asobi_extension_reserved:kinds()
-            ]) ++
+            [
+                Problem
+             || Kind <- asobi_extension_reserved:kinds(),
+                Problem <- kind_problems(Kind, Extensions, maps:get(Kind, Reserved, []))
+            ] ++
             requirement_problems(Extensions),
     case Problems of
         [] -> ok;
         [_ | _] -> {error, Problems}
     end.
 
+-spec duplicate_names([extension()]) -> [problem()].
 duplicate_names(Extensions) ->
     [
         {duplicate_name, Name, A, B}
@@ -982,18 +992,33 @@ duplicate_names(Extensions) ->
 %% installed extension has taken over - resolves to the extension and keeps its
 %% ordering, which is the transparency an extraction needs. The result is
 %% `usort`ed, so a name repeated in one `requires/0` reports once.
+-spec requirement_problems([extension()]) -> [problem()].
 requirement_problems(Extensions) ->
     Installed = [Name || #{name := Name} <- Extensions],
     Capabilities = asobi_extension_reserved:core_capabilities(),
-    lists:usort(requirement_problems(Extensions, Installed, Capabilities, [])).
+    ordsets:from_list(requirement_problems(Extensions, Installed, Capabilities, [])).
 
+-spec requirement_problems(
+    [extension()], [asobi_extension:name()], [asobi_extension:name()], [asobi_extension:name()]
+) -> [problem()].
 requirement_problems([], _Installed, _Capabilities, _Resolved) ->
     [];
 requirement_problems([Extension | Rest], Installed, Capabilities, Resolved) ->
     #{app := App, name := Name, requires := Requires} = Extension,
-    lists:append([requirement(App, Name, R, Installed, Resolved, Capabilities) || R <- Requires]) ++
+    [
+        Problem
+     || R <- Requires, Problem <- requirement(App, Name, R, Installed, Resolved, Capabilities)
+    ] ++
         requirement_problems(Rest, Installed, Capabilities, [Name | Resolved]).
 
+-spec requirement(
+    atom(),
+    asobi_extension:name(),
+    asobi_extension:name(),
+    [asobi_extension:name()],
+    [asobi_extension:name()],
+    [asobi_extension:name()]
+) -> [problem()].
 requirement(App, Owner, Owner, _Installed, _Resolved, _Capabilities) ->
     [{self_requirement, App, Owner}];
 requirement(App, _Owner, Required, Installed, Resolved, Capabilities) ->
@@ -1007,14 +1032,22 @@ requirement(App, _Owner, Required, Installed, Resolved, Capabilities) ->
             end
     end.
 
+-spec capability_requirement(atom(), asobi_extension:name(), [asobi_extension:name()]) ->
+    [problem()].
 capability_requirement(App, Required, Capabilities) ->
     case lists:member(Required, Capabilities) of
         true -> [];
         false -> [{unsatisfied_requirement, App, Required}]
     end.
 
+-spec kind_problems(
+    asobi_extension_reserved:kind(), [extension()], [asobi_extension:token()]
+) -> [problem()].
 kind_problems(http, Extensions, ReservedPaths) ->
-    Claims = lists:usort([{Path, App} || #{app := App} = E <- Extensions, Path <- claims(E, http)]),
+    Claims = ordsets:from_list([
+        {Path, App}
+     || #{app := App} = E <- Extensions, Path <- claims(E, http)
+    ]),
     route_conflicts(Claims) ++
         [
             {reserved_route, Path, CorePath, App}
@@ -1034,7 +1067,7 @@ kind_problems(Kind, Extensions, ReservedTokens) ->
     [{namespace_conflict, Kind, Token, A, B} || {Token, A, B} <- pairs(Claims)] ++
         [
             {reserved_namespace, Kind, Token, App}
-         || {Token, App} <- lists:usort(Claims), lists:member(Token, ReservedTokens)
+         || {Token, App} <- ordsets:from_list(Claims), lists:member(Token, ReservedTokens)
         ] ++
         undeclared(Kind, Extensions).
 
@@ -1042,16 +1075,16 @@ kind_problems(Kind, Extensions, ReservedTokens) ->
 %% one claim. Same-app pairs are skipped - a manifest's own set was already
 %% checked for internal collision, and a reservation in `owns/0` next to the
 %% route it reserves is the well-formed case, not a conflict.
-route_conflicts(Claims) ->
-    Indexed = lists:enumerate(Claims),
+-spec route_conflicts([{asobi_extension:token(), atom()}]) -> [problem()].
+route_conflicts([]) ->
+    [];
+route_conflicts([{PathA, AppA} | Rest]) ->
     [
         {route_conflict, {PathA, AppA}, {PathB, AppB}}
-     || {I, {PathA, AppA}} <- Indexed,
-        {J, {PathB, AppB}} <- Indexed,
-        I < J,
+     || {PathB, AppB} <- Rest,
         AppA =/= AppB,
         paths_collide(PathA, PathB)
-    ].
+    ] ++ route_conflicts(Rest).
 
 %% Binding-aware: `/api/:v/ops/x` sits under `/api/v1/ops` because the
 %% binding matches the prefix's literal on a real request.
@@ -1069,33 +1102,44 @@ prefixed([Segment | Rest], [PrefixSegment | PrefixRest]) ->
 %% `owns/0` is the closed statement of what an extension claims. Once it names
 %% a kind at all, anything the manifest derives for that kind and the owned set
 %% does not contain is a typo or a land grab.
+-spec undeclared(asobi_extension_reserved:kind(), [extension()]) -> [problem()].
 undeclared(Kind, Extensions) ->
     [
         {undeclared_claim, Kind, Token, App}
      || #{app := App, owns := Owns} = E <- Extensions,
-        Owned <- [maps:get(Kind, Owns, [])],
+        Owned <- [owned(Kind, Owns)],
         Owned =/= [],
         Token <- derived(E, Kind),
         not lists:member(Token, Owned)
     ].
 
+-spec claims(extension(), asobi_extension_reserved:kind()) -> [asobi_extension:token()].
 claims(Extension, Kind) ->
     #{owns := Owns} = Extension,
-    lists:usort(maps:get(Kind, Owns, []) ++ derived(Extension, Kind)).
+    ordsets:from_list(owned(Kind, Owns) ++ derived(Extension, Kind)).
+
+-spec owned(asobi_extension_reserved:kind(), asobi_extension:owns()) -> [asobi_extension:token()].
+owned(tables, #{tables := Owned}) -> Owned;
+owned(rpc, #{rpc := Owned}) -> Owned;
+owned(lua, #{lua := Owned}) -> Owned;
+owned(queues, #{queues := Owned}) -> Owned;
+owned(http, #{http := Owned}) -> Owned;
+owned(_Kind, _Owns) -> [].
 
 %% An error-code domain and an RPC prefix are the same token by construction,
 %% so `codes/0` claims the rpc namespace exactly as `rpc/0` does. That is what
 %% keeps an extension from minting codes inside core's set, or another
 %% extension's, without a second reservation mechanism.
+-spec derived(extension(), asobi_extension_reserved:kind()) -> [asobi_extension:token()].
 derived(#{rpc := Rpc, codes := Codes}, rpc) ->
-    lists:usort(
+    ordsets:from_list(
         [Prefix || Method := _ <- Rpc, Prefix <- prefix(Method)] ++
             [Domain || Code := _ <- Codes, Domain <- prefix(Code)]
     );
 derived(#{lua := Lua}, lua) ->
-    lists:usort(maps:keys(Lua));
+    ordsets:from_list(maps:keys(Lua));
 derived(#{routes := Routes}, http) ->
-    lists:usort([Path || #{path := Path} <- Routes]);
+    ordsets:from_list([Path || #{path := Path} <- Routes]);
 %% A shigoto queue is only ever what the worker's own `queue/0` returns -
 %% nothing reads `owns.queues` at runtime - so deriving it here is what makes
 %% the claim enforceable at all. Same for a table and its schema.
@@ -1114,8 +1158,9 @@ prefix(_Method) ->
 
 %% Every token claimed more than once, anchored on its first claimant so a
 %% three-way collision reports two pairs rather than one unhelpful set.
+-spec pairs([{T, atom()}]) -> [{T, atom(), atom()}].
 pairs(Claims) ->
-    pairs(lists:usort(Claims), []).
+    pairs(ordsets:from_list(Claims), []).
 
 pairs([{Token, A}, {Token, B} | Rest], Acc) ->
     pairs([{Token, A} | Rest], [{Token, A, B} | Acc]);

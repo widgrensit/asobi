@@ -14,6 +14,10 @@ megabytes of rows. F-15 / F-21.
 
 -export([integer/3, integer/5]).
 
+-doc """
+The integer value of `Key` in the decoded query string `Params`, or `Default` if
+it is missing or not an integer.
+""".
 -spec integer(binary(), proplists:proplist(), integer()) -> integer().
 integer(Key, Params, Default) when is_binary(Key), is_integer(Default) ->
     case proplists:get_value(Key, Params) of
@@ -27,6 +31,7 @@ integer(Key, Params, Default) when is_binary(Key), is_integer(Default) ->
             Default
     end.
 
+-doc "Like `integer/3`, clamped to `[Min, Max]`.".
 -spec integer(binary(), proplists:proplist(), integer(), integer(), integer()) -> integer().
 integer(Key, Params, Default, Min, Max) when
     is_integer(Default), is_integer(Min), is_integer(Max), Min =< Max

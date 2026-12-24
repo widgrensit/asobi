@@ -171,9 +171,11 @@ get_state(Pid) ->
 
 %% --- gen_statem callbacks ---
 
+-doc false.
 -spec callback_mode() -> gen_statem:callback_mode_result().
 callback_mode() -> [state_functions, state_enter].
 
+-doc false.
 -spec init(map()) -> {ok, open, map()}.
 init(Config) ->
     Template = maps:get(template, Config, ~"default"),
@@ -237,6 +239,7 @@ init(Config) ->
 
 %% --- open state ---
 
+-doc false.
 -spec open(gen_statem:event_type() | enter, term(), map()) -> gen_statem:state_enter_result(atom()).
 open(enter, _OldState, #{window_ms := WindowMs}) ->
     {keep_state_and_data, [{state_timeout, WindowMs, window_expired}]};
@@ -253,6 +256,7 @@ open(state_timeout, window_expired, State) ->
 
 %% --- closed state ---
 
+-doc false.
 -spec closed(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 closed(enter, _OldState, State) ->
@@ -262,6 +266,7 @@ closed({call, From}, get_state, State) ->
 closed({call, From}, _, _State) ->
     {keep_state_and_data, [{reply, From, {error, vote_closed}}]}.
 
+-doc false.
 -spec terminate(term(), atom(), map()) -> ok.
 terminate(_Reason, _StateName, _State) ->
     ok.

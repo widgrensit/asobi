@@ -45,6 +45,16 @@ configured is enough; neither is what turns the console off.
 
 -include_lib("kernel/include/logger.hrl").
 
+-doc """
+Folds the console's environment variables (`ASOBI_CONSOLE`,
+`ASOBI_CONSOLE_LABEL`, `ASOBI_CONSOLE_PRODUCTION`, `ASOBI_OPS_SECRET_FILE` and
+`ASOBI_OPS_SECRET`) into the `asobi` application environment.
+
+A variable that is unset or empty leaves its key alone. If the console ends up
+enabled with no credential that could sign in, it is switched off and the reason
+is logged at error level. Called once at application start, before the router
+compiles.
+""".
 -spec apply() -> ok.
 apply() ->
     ok = set_binary(console_label, "ASOBI_CONSOLE_LABEL"),
