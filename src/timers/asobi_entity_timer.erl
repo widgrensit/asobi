@@ -1,18 +1,19 @@
 -module(asobi_entity_timer).
 
--include_lib("kernel/include/logger.hrl").
+-moduledoc """
+Per-entity timers for zone-level objects such as crafting, decay and
+cooldowns. Built for scale: there is no `erlang:send_after/3` per entity; the
+zone calls `tick/2` each zone tick, which checks every timer against
+wall-clock time.
 
-%% Per-entity timers for zone-level objects (crafting, decay, cooldowns).
-%%
-%% Designed for scale: no individual erlang:send_after per entity.
-%% The zone server calls `tick/2` each zone tick, which checks all
-%% active timers against wall-clock time. Expired timers fire events.
-%%
-%% Timers survive zone snapshots via serialise/1 + deserialise/1. `end_at`
-%% is absolute wall-clock, so a timer that expired while the zone was reaped
-%% fires on the first tick after restore. `on_complete` is persisted as-is and
-%% so must be JSON-safe (binary / number / boolean / null / map / list); a
-%% tuple or atom will not round-trip through the jsonb column.
+Timers survive zone snapshots through `serialise/1` and `deserialise/1`.
+`end_at` is absolute wall-clock time, so a timer that expired while the zone
+was reaped fires on the first tick after restore. `on_complete` is persisted
+as-is and so must be JSON-safe; a value `json:encode/1` rejects is stored as
+`null`.
+""".
+
+-include_lib("kernel/include/logger.hrl").
 
 -export([new/0, start_timer/2, cancel_timer/3, tick/2]).
 -export([get_timers/2, active_count/1, info/1]).
@@ -20,10 +21,12 @@
 
 -export_type([state/0, entity_timer_event/0]).
 
+-doc "The timers of every entity in one zone.".
 -opaque state() :: #{
     timers := #{binary() => #{binary() => timer_entry()}}
 }.
 
+-doc "One running timer. `end_at` is wall-clock milliseconds.".
 -type timer_entry() :: #{
     timer_id := binary(),
     entity_id := binary(),
@@ -35,6 +38,7 @@
     paused := boolean()
 }.
 
+-doc "`{entity_timer_expired, EntityId, TimerId, OnComplete}`, emitted by `tick/2`.".
 -type entity_timer_event() ::
     {entity_timer_expired, binary(), binary(), term()}.
 
@@ -42,6 +46,7 @@
 %% Constructor
 %% -------------------------------------------------------------------
 
+-doc "Creates an empty timer state.".
 -spec new() -> state().
 new() ->
     #{timers => #{}}.
@@ -50,6 +55,11 @@ new() ->
 %% Start a timer on an entity
 %% -------------------------------------------------------------------
 
+-doc """
+Starts a timer from `entity_id`, `timer_id` and `duration` (ms), with
+optional `owner`, `on_complete`, `category` (default `general`) and
+`pause_when_offline`. Replaces any timer with the same id on that entity.
+""".
 -spec start_timer(map(), state()) -> state().
 start_timer(Config, #{timers := Timers} = State) ->
     EntityId = maps:get(entity_id, Config),
@@ -73,6 +83,7 @@ start_timer(Config, #{timers := Timers} = State) ->
 %% Cancel a timer
 %% -------------------------------------------------------------------
 
+-doc "Cancels one timer on an entity. Unknown ids are ignored.".
 -spec cancel_timer(binary(), binary(), state()) -> state().
 cancel_timer(EntityId, TimerId, #{timers := Timers} = State) ->
     case maps:get(EntityId, Timers, undefined) of
@@ -90,6 +101,10 @@ cancel_timer(EntityId, TimerId, #{timers := Timers} = State) ->
 %% Tick — check all timers, return expired events + updated state
 %% -------------------------------------------------------------------
 
+-doc """
+Fires and removes every unpaused timer whose `end_at` is at or before `Now`
+(wall-clock milliseconds).
+""".
 -spec tick(pos_integer(), state()) -> {[entity_timer_event()], state()}.
 tick(Now, #{timers := Timers} = State) ->
     {Events, Timers1} = maps:fold(
@@ -123,6 +138,7 @@ tick(Now, #{timers := Timers} = State) ->
 %% Queries
 %% -------------------------------------------------------------------
 
+-doc "Every timer running on an entity.".
 -spec get_timers(binary(), state()) -> [timer_entry()].
 get_timers(EntityId, #{timers := Timers}) ->
     case maps:get(EntityId, Timers, undefined) of
@@ -130,6 +146,7 @@ get_timers(EntityId, #{timers := Timers}) ->
         EntityTimers -> maps:values(EntityTimers)
     end.
 
+-doc "The number of timers across all entities.".
 -spec active_count(state()) -> non_neg_integer().
 active_count(#{timers := Timers}) ->
     maps:fold(
@@ -138,6 +155,7 @@ active_count(#{timers := Timers}) ->
         Timers
     ).
 
+-doc "A plain map with the active timer count.".
 -spec info(state()) -> map().
 info(State) ->
     #{active_timers => active_count(State)}.
@@ -146,6 +164,7 @@ info(State) ->
 %% Serialisation (for zone snapshots)
 %% -------------------------------------------------------------------
 
+-doc "Encodes the state as a JSON-safe map for a zone snapshot.".
 -spec serialise(state()) -> map().
 serialise(#{timers := Timers}) ->
     #{
@@ -157,6 +176,10 @@ serialise(#{timers := Timers}) ->
         )
     }.
 
+-doc """
+Restores state written by `serialise/1`. Malformed entries are skipped, and a
+snapshot without timers gives an empty state.
+""".
 -spec deserialise(map()) -> state().
 deserialise(#{~"timers" := Timers}) when is_map(Timers) ->
     #{

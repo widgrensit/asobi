@@ -1,10 +1,11 @@
 -module(asobi_timer).
 
-%% Pure functional timer primitives.
-%%
-%% Timers don't own processes — they are state that the owning server
-%% advances each tick by calling `tick/2`. This keeps timer logic
-%% testable and avoids per-timer process overhead.
+-moduledoc """
+Pure functional timer primitives: `countdown/1`, `conditional/1`, `cycle/1`
+and `scheduled/1`. A timer owns no process; it is state the owning server
+advances each tick with `tick/2`, which keeps timer logic testable and avoids
+per-timer process overhead.
+""".
 
 -export([countdown/1, conditional/1, cycle/1, scheduled/1]).
 -export([tick/2, notify/3, pause/1, resume/1]).
@@ -13,12 +14,14 @@
 
 -export_type([timer/0, timer_event/0]).
 
+-doc "A timer of any kind. Build one with a constructor and advance it with `tick/2`.".
 -opaque timer() :: #{
     type := countdown | conditional | cycle | scheduled,
     id := binary(),
     _ => _
 }.
 
+-doc "An event emitted by `tick/2` or `notify/3`, tagged with the timer id.".
 -type timer_event() ::
     {timer_started, binary()}
     | {timer_warning, binary(), pos_integer()}
@@ -32,6 +35,12 @@
 %% Constructors
 %% -------------------------------------------------------------------
 
+-doc """
+Builds a countdown timer from `id` and `duration` (ms), with optional
+`warnings`: remaining-ms thresholds that each fire one `timer_warning` event.
+`on_expire` and `pause_on_empty` are stored on the timer but `tick/2` does not
+read them.
+""".
 -spec countdown(map()) -> timer().
 countdown(Config) ->
     Id = maps:get(id, Config),
@@ -53,6 +62,14 @@ countdown(Config) ->
         expired => false
     }.
 
+-doc """
+Builds a timer that waits for `start_condition` before counting down
+`duration` (ms). If `fallback_timeout` (ms, default `infinity`) passes first,
+it starts anyway. Takes the same `warnings` option as `countdown/1`.
+
+Conditions are `{players, N}`, `{players_ratio, R}`, `{all_ready}`,
+`{event, Name}` and `{prev_expired, TimerId}`, checked by `notify/3`.
+""".
 -spec conditional(map()) -> timer().
 conditional(Config) ->
     Id = maps:get(id, Config),
@@ -77,6 +94,12 @@ conditional(Config) ->
         expired => false
     }.
 
+-doc """
+Builds a timer that steps through `phases`, a list of maps each with a
+`name` and a `duration` (ms). With `repeat` (default `true`) it wraps to the
+first phase; otherwise it expires after the last. `start_index` picks the
+starting phase (default 0).
+""".
 -spec cycle(map()) -> timer().
 cycle(Config) ->
     Id = maps:get(id, Config),
@@ -105,6 +128,12 @@ cycle(Config) ->
         expired => false
     }.
 
+-doc """
+Builds a wall-clock timer from `schedule`: `{window, #{weekday => W,
+weekend => W}}`, where `W` is `{StartH, StartM, EndH, EndM}` in UTC, or
+`{once, DateTime}`. Each tick emits `window_open` or `window_close` when the
+window's state flips.
+""".
 -spec scheduled(map()) -> timer().
 scheduled(Config) ->
     Id = maps:get(id, Config),
@@ -127,6 +156,12 @@ scheduled(Config) ->
 %% Tick — advance timer by DeltaMs, return {Events, Timer1}
 %% -------------------------------------------------------------------
 
+-doc """
+Advances the timer by `DeltaMs` and returns the events that fired with the
+new timer. A paused or expired timer returns no events and is unchanged. A
+cycle timer carries overflow across phase boundaries, so one long tick can
+change phase more than once.
+""".
 -spec tick(pos_integer(), timer()) -> {[timer_event()], timer()}.
 tick(_DeltaMs, #{paused := true} = Timer) ->
     {[], Timer};
@@ -201,6 +236,11 @@ tick(DeltaMs, #{type := cycle} = Timer) ->
 %% Notify — feed events to conditional timers for condition checking
 %% -------------------------------------------------------------------
 
+-doc """
+Feeds a game event to a conditional timer that has not started yet. If the
+event satisfies its start condition, the timer starts and `timer_started` is
+returned. Any other timer is returned unchanged.
+""".
 -spec notify(atom(), term(), timer()) -> {[timer_event()], timer()}.
 notify(_Event, _Data, #{type := Type} = Timer) when Type =/= conditional ->
     {[], Timer};
@@ -219,10 +259,12 @@ notify(Event, Data, #{id := Id, start_condition := Condition} = Timer) ->
 %% Pause / Resume
 %% -------------------------------------------------------------------
 
+-doc "Pauses the timer; `tick/2` leaves it untouched until `resume/1`.".
 -spec pause(timer()) -> timer().
 pause(Timer) ->
     Timer#{paused => true}.
 
+-doc "Resumes a paused timer.".
 -spec resume(timer()) -> timer().
 resume(Timer) ->
     Timer#{paused => false}.
@@ -231,16 +273,23 @@ resume(Timer) ->
 %% Queries
 %% -------------------------------------------------------------------
 
+-doc "Whether the timer has expired.".
 -spec is_expired(timer()) -> boolean().
 is_expired(#{expired := Expired}) when is_boolean(Expired) -> Expired.
 
+-doc "Whether the timer is running. Only a conditional timer can be unstarted.".
 -spec is_started(timer()) -> boolean().
 is_started(#{type := conditional, started := Started}) when is_boolean(Started) -> Started;
 is_started(_Timer) -> true.
 
+-doc "Whether the timer is paused.".
 -spec is_paused(timer()) -> boolean().
 is_paused(#{paused := Paused}) when is_boolean(Paused) -> Paused.
 
+-doc """
+Milliseconds left: in the current phase for a cycle timer, `infinity` for a
+scheduled timer or a conditional timer that has not started, never below 0.
+""".
 -spec remaining(timer()) -> number() | infinity.
 remaining(#{type := conditional, started := false}) ->
     infinity;
@@ -253,6 +302,10 @@ remaining(#{remaining := Rem}) when is_number(Rem), Rem > 0 ->
 remaining(#{remaining := Rem}) when is_number(Rem) ->
     0.
 
+-doc """
+The name of the current phase of a cycle timer, or `undefined` for any other
+kind.
+""".
 -spec current_phase(timer()) -> binary() | undefined.
 current_phase(#{type := cycle, phases := Phases, phase_index := Idx}) when
     is_list(Phases), is_integer(Idx)
@@ -267,6 +320,7 @@ current_phase(#{type := cycle, phases := Phases, phase_index := Idx}) when
 current_phase(_) ->
     undefined.
 
+-doc "A plain map describing the timer, suitable for sending to clients.".
 -spec info(timer()) -> map().
 info(#{type := countdown, id := Id, remaining := Rem, paused := Paused, expired := Expired}) ->
     #{

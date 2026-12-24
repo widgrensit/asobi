@@ -1,10 +1,11 @@
 -module(asobi_reconnect).
 
-%% Reconnection policy for match and world servers.
-%%
-%% Tracks disconnected players with grace period timers.
-%% Pure functional — the owning server calls `tick/2` each tick and
-%% `disconnect/3` / `reconnect/2` on player state changes.
+-moduledoc """
+Reconnection policy for match and world servers: tracks disconnected players
+and their grace periods. Pure functional; the owning server calls
+`disconnect/3` and `reconnect/2` as players drop and return, and `tick/2`
+each tick.
+""".
 
 -export([new/1]).
 -export([disconnect/3, reconnect/2, tick/2]).
@@ -12,6 +13,12 @@
 
 -export_type([state/0, reconnect_event/0, policy/0]).
 
+-doc """
+A reconnection policy. `grace_period` and `max_offline_total` are in
+milliseconds; `max_offline_total` caps a player's offline time summed across
+disconnects. This module reports `on_reconnect` and `on_expire` in its events;
+the other fields are for the owning server to act on.
+""".
 -type policy() :: #{
     grace_period := pos_integer(),
     during_grace := idle | ai_controlled | invulnerable | removed | frozen,
@@ -21,11 +28,17 @@
     max_offline_total := pos_integer() | infinity
 }.
 
+-doc """
+An event emitted when a grace period starts, when it expires (with the
+policy's `on_expire` action) or when a player returns (with its
+`on_reconnect` action).
+""".
 -type reconnect_event() ::
     {grace_started, binary()}
     | {grace_expired, binary(), atom()}
     | {player_reconnected, binary(), atom()}.
 
+-doc "Reconnection state for one server.".
 -opaque state() :: #{
     policy := policy(),
     disconnected := #{binary() => disconnect_entry()},
@@ -43,6 +56,7 @@
 %% Constructor
 %% -------------------------------------------------------------------
 
+-doc "Creates reconnection state with the given policy.".
 -spec new(policy()) -> state().
 new(Policy) ->
     #{policy => Policy, disconnected => #{}, offline_totals => #{}}.
@@ -51,6 +65,7 @@ new(Policy) ->
 %% Player disconnected
 %% -------------------------------------------------------------------
 
+-doc "Records `PlayerId` as disconnected at `Now` and starts its grace period.".
 -spec disconnect(binary(), pos_integer(), state()) -> {[reconnect_event()], state()}.
 disconnect(
     PlayerId,
@@ -75,6 +90,10 @@ disconnect(
 %% Player reconnected
 %% -------------------------------------------------------------------
 
+-doc """
+Clears `PlayerId`'s disconnection, keeping its offline time towards
+`max_offline_total`. Returns no events if the player was not disconnected.
+""".
 -spec reconnect(binary(), state()) -> {[reconnect_event()], state()}.
 reconnect(
     PlayerId,
@@ -99,6 +118,11 @@ reconnect(
 %% Tick — check grace periods
 %% -------------------------------------------------------------------
 
+-doc """
+Advances every grace period by `DeltaMs`. A player whose grace period runs
+out, or whose summed offline time reaches `max_offline_total`, is dropped
+with a `grace_expired` event.
+""".
 -spec tick(pos_integer(), state()) -> {[reconnect_event()], state()}.
 tick(DeltaMs, #{policy := Policy, disconnected := Disc} = State) ->
     OnExpire = maps:get(on_expire, Policy),
@@ -125,14 +149,20 @@ tick(DeltaMs, #{policy := Policy, disconnected := Disc} = State) ->
 %% Queries
 %% -------------------------------------------------------------------
 
+-doc "Whether `PlayerId` is in its grace period.".
 -spec is_disconnected(binary(), state()) -> boolean().
 is_disconnected(PlayerId, #{disconnected := Disc}) ->
     maps:is_key(PlayerId, Disc).
 
+-doc "The ids of every player in a grace period.".
 -spec disconnected_players(state()) -> [binary()].
 disconnected_players(#{disconnected := Disc}) ->
     maps:keys(Disc).
 
+-doc """
+A plain map with the policy and each disconnected player's remaining grace
+and total offline time.
+""".
 -spec info(state()) -> map().
 info(#{policy := Policy, disconnected := Disc}) ->
     #{
