@@ -103,6 +103,7 @@ without knowing how the wire encoded it.
 -define(KIND_SEQUENCED, 1).
 -define(KIND_UNGATED, 2).
 
+-doc "A decoded or to-be-encoded `world.tick` frame for one zone.".
 -type frame() :: #{
     kind := sequenced | ungated,
     zone := {integer(), integer()},
@@ -119,6 +120,10 @@ without knowing how the wire encoded it.
 %% hands the zone whichever the game happened to write and the text wire renders
 %% both as the same JSON key. `encode/1` normalises them before anything reads a
 %% name, so only `wire_delta()` below ever reaches the encoder.
+-doc """
+One entity change in a frame. Field names may be atoms or binaries;
+`encode/1` normalises them to binaries.
+""".
 -type delta() :: #{
     op := add | update | remove,
     slot := non_neg_integer(),
