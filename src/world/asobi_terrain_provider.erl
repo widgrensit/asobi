@@ -15,7 +15,7 @@ generation. The `m:asobi_terrain` helpers (`asobi_terrain:encode_chunk/1`,
 tile map, but you are free to return any binary your client understands.
 
 ```erlang
--module(my_terrain).
+%% my_terrain.erl
 -behaviour(asobi_terrain_provider).
 -export([init/1, load_chunk/2, generate_chunk/3]).
 

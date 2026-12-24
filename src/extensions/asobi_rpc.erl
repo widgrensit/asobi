@@ -74,7 +74,7 @@ time, and a handler's is a runtime term that could have been built from
 
 ## Readiness
 
-The route table compiles inside `nova_sup:init/1`; migrations run afterwards
+The route table compiles inside `nova_sup`'s `init`; migrations run afterwards
 from `asobi_app:start/2`. A socket is therefore reachable before an
 extension's tables exist, so every dispatch passes `asobi_readiness:guard/0`
 first and answers `not_ready` (503) until migrations have finished.
@@ -196,7 +196,7 @@ dispatch(Payload, Caller) ->
 The `rpc.ok` / `rpc.error` wire payload for a dispatch outcome.
 
 The single source of truth for the pair, shared by the socket encoder
-(`asobi_ws_handler:encode_rpc/2`) and the HTTP controller so a frozen payload
+(`asobi_ws_handler`'s `encode_rpc`) and the HTTP controller so a frozen payload
 cannot drift between them: `{ok, Result}` becomes
 `{~"rpc.ok", #{~"result" => Result}}`, and `{error, Object}` becomes
 `{~"rpc.error", Object}` - the error object alone, never wrapped again.

@@ -3,7 +3,7 @@
 Whether the node is ready to serve extension traffic.
 
 There is a window in which an extension endpoint exists but its tables do not.
-The dispatch tree is compiled during Nova's boot, inside `nova_sup:init/1`;
+The dispatch tree is compiled during Nova's boot, inside `nova_sup`'s `init`;
 `kura_migrator:migrate/1` runs later, from `asobi_app:start/2`. Anything
 listening in between would reach a handler whose tables have not been created.
 

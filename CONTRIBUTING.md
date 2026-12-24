@@ -48,7 +48,7 @@ there, and open the pull request against `main`.
 ## Review
 
 Every pull request needs an approving review from a code owner
-([CODEOWNERS](.github/CODEOWNERS)) before it can be merged, and pushing further
+([CODEOWNERS](https://github.com/widgrensit/asobi/blob/main/.github/CODEOWNERS)) before it can be merged, and pushing further
 commits dismisses an approval already given. CI on a pull request from a
 first-time contributor waits for a maintainer to start it.
 

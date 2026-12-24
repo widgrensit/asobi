@@ -14,7 +14,7 @@ existing OTP application.
 ## Example
 
 ```erlang
--module(my_card_game).
+%% my_card_game.erl
 -behaviour(asobi_match).
 -export([init/1, join/2, leave/2, handle_input/3, tick/1, get_state/2]).
 

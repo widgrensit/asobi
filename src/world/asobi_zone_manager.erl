@@ -189,7 +189,7 @@ Hold a parked zone's `zone_state` for whichever zone next occupies these
 coords.
 
 For non-persistent worlds only - a persistent one has the whole zone in its
-snapshot, and `asobi_zone:park_zone_state/1` does not call this for it. This is
+snapshot, and `asobi_zone`'s `park_zone_state` does not call this for it. This is
 the "somewhere to leave what was true here" a script otherwise has to build an
 extension for (widgrensit/asobi#573).
 

@@ -32,7 +32,7 @@ Start from the data. This is the ops half, unchanged from
 [Writing an operator action](extensions.md#writing-an-operator-action):
 
 ```erlang
--module(asobi_quests_extension).
+%% asobi_quests_extension.erl
 -behaviour(asobi_extension).
 
 -export([info/0, rpc/0, ops/0, owns/0, codes/0]).

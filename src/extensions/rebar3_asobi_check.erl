@@ -13,7 +13,7 @@ Add it to a host release's `rebar.config`:
 ```
 
 This is the gate, not the backstop. asobi validates the same set again at
-boot, but a boot-time failure is raised from inside `nova_sup:init/1` - Nova
+boot, but a boot-time failure is raised from inside `nova_sup`'s `init` - Nova
 compiles the route table before `asobi_app:start/2` runs - so it surfaces with
 Nova's crash context rather than a legible asobi error. Catching it in CI is
 the difference between "quests and clans both claim the Lua namespace
