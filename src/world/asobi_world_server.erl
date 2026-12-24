@@ -57,6 +57,11 @@ transient matches use `asobi_match_server` instead.
 
 %% --- Public API ---
 
+-doc """
+Starts a world server from a world config. Normally started by
+`m:asobi_world_instance`, which adds the instance supervisor and border table
+to the config.
+""".
 -spec start_link(map()) -> gen_statem:start_ret().
 start_link(Config) ->
     gen_statem:start_link(?MODULE, Config, []).
@@ -84,6 +89,13 @@ repair request asks.
 resync(Pid, PlayerId, Coords) ->
     gen_statem:cast(Pid, {resync, PlayerId, Coords}).
 
+-doc """
+Seats a player in the world and places them in the zone for their spawn
+position. The player is seated even without a live session; see
+`join_if_session/2`. Returns `{error, world_full}`,
+`{error, zone_unavailable}` or `{error, world_not_ready}` when it cannot, or
+the error the game module's `join` returns.
+""".
 -spec join(pid(), binary()) -> ok | {error, term()}.
 join(Pid, PlayerId) ->
     case gen_statem:call(Pid, {join, PlayerId, #{}}) of
@@ -125,6 +137,11 @@ join_if_session(Pid, PlayerId) ->
 %% asobi_player_session via SessionPid before returning. Use this from the WS
 %% handler so an immediately-following world.input isn't dropped while the async
 %% {world_joined,...} notification is still in flight.
+-doc """
+As `join/2`, and also binds the player's zone into their session process
+`SessionPid` before returning, so input sent straight after the join is not
+dropped.
+""".
 -spec join(pid(), binary(), pid()) -> ok | {error, term()}.
 join(Pid, PlayerId, SessionPid) when is_pid(SessionPid) ->
     join(Pid, PlayerId, SessionPid, #{}).
@@ -143,6 +160,7 @@ join(Pid, PlayerId, SessionPid, Ctx) when is_pid(SessionPid), is_map(Ctx) ->
             Err
     end.
 
+-doc "Removes a player from the world. Asynchronous.".
 -spec leave(pid(), binary()) -> ok.
 leave(Pid, PlayerId) ->
     gen_statem:cast(Pid, {leave, PlayerId}).
@@ -180,6 +198,10 @@ the one place that sees an orderly stop and a crash alike.
 zone_unloaded(Pid, Coords) ->
     gen_statem:cast(Pid, {zone_unloaded, Coords}).
 
+-doc """
+Moves a player to `NewPos`, moving them to another zone and updating their
+zone subscriptions if they crossed a boundary. Asynchronous.
+""".
 -spec move_player(pid(), binary(), {number(), number()}) -> ok.
 move_player(Pid, PlayerId, NewPos) ->
     gen_statem:cast(Pid, {move_player, PlayerId, NewPos, undefined}).
@@ -195,10 +217,20 @@ survive the zone boundary. See widgrensit/asobi#248.
 move_player(Pid, PlayerId, NewPos, Entity) when is_map(Entity) ->
     gen_statem:cast(Pid, {move_player, PlayerId, NewPos, Entity}).
 
+-doc """
+Runs the world-level step after every zone has finished tick `TickN`: the
+game module's `post_tick/2`, reconnect grace periods and phases. Sent by
+`m:asobi_world_ticker`.
+""".
 -spec post_tick(pid(), non_neg_integer()) -> ok.
 post_tick(Pid, TickN) ->
     gen_statem:cast(Pid, {post_tick, TickN}).
 
+-doc """
+A map describing the world: id, status, mode, player count, the `players`
+roster, `max_players`, `grid_size`, `started_at`, `listed`, `quick_play` and,
+if the game has phases, the phase info.
+""".
 -spec get_info(pid()) -> map().
 get_info(Pid) ->
     case gen_statem:call(Pid, get_info, asobi_discovery:info_call_timeout()) of
@@ -206,28 +238,45 @@ get_info(Pid) ->
     end.
 
 %% asobi#194: skips the roster; see asobi_discovery:enumerate/3's doc.
+-doc "`get_info/1` without the `players` roster, for listings.".
 -spec get_info(pid(), listing) -> map().
 get_info(Pid, listing) ->
     case gen_statem:call(Pid, {get_info, listing}, asobi_discovery:info_call_timeout()) of
         M when is_map(M) -> M
     end.
 
+-doc """
+Reattaches a returning player to the world under its reconnect policy.
+Returns `{error, no_reconnect_policy}`, `{error, not_in_world}` or
+`{error, no_live_session}` when it cannot.
+""".
 -spec reconnect(pid(), binary()) -> ok | {error, term()}.
 reconnect(Pid, PlayerId) ->
     narrow_ok_or_error(gen_statem:call(Pid, {reconnect, PlayerId})).
 
+-doc "Cancels the world. A running world finishes with status `cancelled`.".
 -spec cancel(pid()) -> ok.
 cancel(Pid) ->
     gen_statem:cast(Pid, cancel).
 
+-doc "`spawn_at/4` with no overrides.".
 -spec spawn_at(pid(), binary(), {number(), number()}) -> ok.
 spawn_at(Pid, TemplateId, Pos) ->
     spawn_at(Pid, TemplateId, Pos, #{}).
 
+-doc """
+Spawns an entity from a spawn template at `Pos`, in whichever zone holds that
+position, creating the zone if needed. A zone that cannot be created is
+logged. Asynchronous.
+""".
 -spec spawn_at(pid(), binary(), {number(), number()}, map()) -> ok.
 spawn_at(Pid, TemplateId, Pos, Overrides) ->
     gen_statem:cast(Pid, {spawn_at, TemplateId, Pos, Overrides}).
 
+-doc """
+Starts a vote among the world's players (see `m:asobi_vote_server`), with
+each player's weight raised by their frustration from earlier lost votes.
+""".
 -spec start_vote(pid(), map()) -> {ok, pid()} | {error, term()}.
 start_vote(Pid, VoteConfig) ->
     case gen_statem:call(Pid, {start_vote, VoteConfig}) of
@@ -235,10 +284,18 @@ start_vote(Pid, VoteConfig) ->
         {error, _} = Err -> Err
     end.
 
--spec cast_vote(pid(), binary(), binary(), binary()) -> ok | {error, term()}.
+-doc """
+Casts `PlayerId`'s vote in an active vote. `OptionId` is one option id, or a
+list of them for approval and ranked votes.
+""".
+-spec cast_vote(pid(), binary(), binary(), binary() | [binary()]) -> ok | {error, term()}.
 cast_vote(Pid, PlayerId, VoteId, OptionId) ->
     narrow_ok_or_error(gen_statem:call(Pid, {cast_vote, PlayerId, VoteId, OptionId})).
 
+-doc """
+Spends one of `PlayerId`'s veto tokens to veto an active vote. Returns
+`{error, no_veto_tokens}` or `{error, vote_not_found}` when it cannot.
+""".
 -spec use_veto(pid(), binary(), binary()) -> ok | {error, term()}.
 use_veto(Pid, PlayerId, VoteId) ->
     narrow_ok_or_error(gen_statem:call(Pid, {use_veto, PlayerId, VoteId})).
@@ -247,6 +304,7 @@ use_veto(Pid, PlayerId, VoteId) ->
 narrow_ok_or_error(ok) -> ok;
 narrow_ok_or_error({error, _} = Err) -> Err.
 
+-doc "Finds the world server for `WorldId` anywhere in the cluster.".
 -spec whereis(binary()) -> {ok, pid()} | error.
 whereis(WorldId) ->
     case pg:get_members(?PG_SCOPE, {asobi_world_server, WorldId}) of
@@ -256,9 +314,11 @@ whereis(WorldId) ->
 
 %% --- gen_statem callbacks ---
 
+-doc false.
 -spec callback_mode() -> gen_statem:callback_mode_result().
 callback_mode() -> [state_functions, state_enter].
 
+-doc false.
 -spec init(map()) -> {ok, atom(), map()}.
 init(Config) ->
     WorldId = maps:get(world_id, Config, asobi_id:generate()),
@@ -332,6 +392,7 @@ init(Config) ->
 
 %% --- loading state ---
 
+-doc false.
 -spec loading(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()) | gen_statem:event_handler_result(atom()).
 loading(enter, _OldState, _State) ->
@@ -396,6 +457,7 @@ loading(cast, cancel, State) ->
 
 %% --- running state ---
 
+-doc false.
 -spec running(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 running(
@@ -694,6 +756,7 @@ running({call, From}, {reconnect, PlayerId}, State) when is_binary(PlayerId) ->
 
 %% --- finished state ---
 
+-doc false.
 -spec finished(gen_statem:event_type() | enter, term(), map()) ->
     gen_statem:state_enter_result(atom()).
 finished(enter, _OldState, #{world_id := WorldId, config := Config} = State) ->
@@ -736,6 +799,7 @@ finished({call, From}, _Request, _State) ->
 finished(_EventType, _Event, _State) ->
     keep_state_and_data.
 
+-doc false.
 -spec terminate(term(), atom(), map()) -> ok.
 terminate(_Reason, _StateName, #{world_id := WorldId} = State) ->
     pg:leave(?PG_SCOPE, {asobi_world_server, WorldId}, self()),

@@ -1,24 +1,32 @@
 -module(asobi_world_instance).
--behaviour(supervisor).
 
-%% Supervisor for a single world instance.
-%% Uses one_for_all: if any child crashes, restart everything.
-%%
-%% Start sequence:
-%% 1. Zone sup (no deps)
-%% 2. World ticker (no deps initially, gets zone list later)
-%% 3. World server (discovers zone_sup and ticker via supervisor)
-%%
-%% The world server starts zones via zone_sup and tells the ticker about them.
+-moduledoc """
+Supervisor for a single world instance: its zone supervisor, zone manager,
+world ticker and world server, under `one_for_all`, so a crash in any of them
+restarts the whole world. It also owns the world's border mirror table (see
+`m:asobi_zone_border`), which therefore lives exactly as long as the world.
+""".
+
+-behaviour(supervisor).
 
 -export([start_link/1]).
 -export([init/1]).
 -export([get_child/2]).
 
+-doc """
+Starts a world instance from a world config. Reads `grid_size`, `zone_size`,
+`tick_rate`, `cold_tick_divisor`, `zone_idle_timeout`, `max_active_zones` and
+`zone_manager_config` to configure its children, and passes the whole config
+to `asobi_world_server:start_link/1`.
+""".
 -spec start_link(map()) -> supervisor:startlink_ret().
 start_link(Config) ->
     supervisor:start_link(?MODULE, Config).
 
+-doc """
+The pid of the child with id `ChildId` (such as `asobi_world_ticker`), or
+`undefined` if it is not running.
+""".
 -spec get_child(pid(), atom()) -> pid() | undefined.
 get_child(SupPid, ChildId) ->
     Children = supervisor:which_children(SupPid),
@@ -27,6 +35,7 @@ get_child(SupPid, ChildId) ->
         _ -> undefined
     end.
 
+-doc false.
 -spec init(map()) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init(Config) ->
     SupFlags = #{

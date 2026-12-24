@@ -14,6 +14,12 @@ can call it directly.
 
 -export_type([query_opts/0, query_kind/0, opt_key/0]).
 
+-doc """
+Options for every query: `type` keeps entities whose `type` is one of the
+given values, `exclude` drops the given entity ids, `max_results` caps the
+result, `sort` orders by distance and `filter` keeps entities the function
+accepts. Not every query reads every option; see `honours_opt/2`.
+""".
 -type query_opts() :: #{
     type => binary() | [binary()],
     exclude => binary() | [binary()],
@@ -22,7 +28,9 @@ can call it directly.
     filter => fun((binary(), map()) -> boolean())
 }.
 
+-doc "The three query shapes, as named by `honours_opt/2`.".
 -type query_kind() :: radius | rect | nearest.
+-doc "A query option name that `honours_opt/2` answers for.".
 -type opt_key() :: type | exclude | max_results | sort.
 
 -doc "Every option name this module understands, honoured or not.".
@@ -48,11 +56,17 @@ honours_opt(nearest, Key) -> Key =/= max_results.
 %% Radius queries
 %% -------------------------------------------------------------------
 
+-doc "`query_radius/4` with no options.".
 -spec query_radius(map(), {number(), number()}, number()) ->
     [{binary(), map(), float()}].
 query_radius(Entities, Center, Radius) ->
     query_radius(Entities, Center, Radius, #{}).
 
+-doc """
+Entities within `Radius` of `Center`, each with its distance. Entities
+without a numeric `x` and `y` (atom or binary keys) are skipped. Unsorted
+unless `sort` is given.
+""".
 -spec query_radius(map(), {number(), number()}, number(), query_opts()) ->
     [{binary(), map(), float()}].
 query_radius(Entities, {CX, CY}, Radius, Opts) ->
@@ -87,11 +101,16 @@ query_radius(Entities, {CX, CY}, Radius, Opts) ->
 %% Rectangle queries
 %% -------------------------------------------------------------------
 
+-doc "`query_rect/4` with no options.".
 -spec query_rect(map(), {number(), number()}, {number(), number()}) ->
     [{binary(), map()}].
 query_rect(Entities, TopLeft, BottomRight) ->
     query_rect(Entities, TopLeft, BottomRight, #{}).
 
+-doc """
+Entities whose position lies inside the rectangle from `TopLeft` to
+`BottomRight`, edges included. `sort` is ignored.
+""".
 -spec query_rect(map(), {number(), number()}, {number(), number()}, query_opts()) ->
     [{binary(), map()}].
 query_rect(Entities, {MinX, MinY}, {MaxX, MaxY}, Opts) ->
@@ -125,11 +144,16 @@ query_rect(Entities, {MinX, MinY}, {MaxX, MaxY}, Opts) ->
 %% Nearest-N queries
 %% -------------------------------------------------------------------
 
+-doc "`nearest/4` with no options.".
 -spec nearest(map(), {number(), number()}, pos_integer()) ->
     [{binary(), map(), float()}].
 nearest(Entities, Center, N) ->
     nearest(Entities, Center, N, #{}).
 
+-doc """
+The `N` entities nearest `Center`, closest first, each with its distance.
+`sort => farthest` returns the `N` farthest instead. `max_results` is ignored.
+""".
 -spec nearest(map(), {number(), number()}, pos_integer(), query_opts()) ->
     [{binary(), map(), float()}].
 nearest(Entities, {CX, CY}, N, Opts) ->
@@ -231,6 +255,14 @@ distance(A, B) ->
         _ -> {error, {no_position, b}}
     end.
 
+-doc """
+The Euclidean distance between two points.
+
+```erlang
+1> asobi_spatial:distance_pos({0, 0}, {3, 4}).
+5.0
+```
+""".
 -spec distance_pos({number(), number()}, {number(), number()}) -> float().
 distance_pos({X1, Y1}, {X2, Y2}) ->
     DX = X2 - X1,

@@ -1,10 +1,15 @@
 -module(asobi_zone_snapshotter).
+
+-moduledoc """
+Batched asynchronous writer for zone snapshots. `snapshot/1` keeps only the
+latest snapshot per zone and the pending set is upserted into
+`m:asobi_zone_snapshot` every second. A write that fails or crashes is logged
+and costs only that zone's snapshot for that round.
+""".
+
 -behaviour(gen_server).
 
 -include_lib("kernel/include/logger.hrl").
-
-%% Batched async DB writer for zone entity snapshots.
-%% Deduplicates per zone key, flushes every 1s.
 
 -export([start_link/0]).
 -export([snapshot/1, snapshot_sync/1, delete_world/1]).
@@ -15,22 +20,34 @@
 
 %% --- Public API ---
 
+-doc "Starts the snapshotter, registered locally as `asobi_zone_snapshotter`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
+-doc """
+Queues a zone snapshot for the next flush, replacing any pending snapshot of
+the same zone. `Data` needs `world_id` and `coords` and may carry
+`entities`, `zone_state`, `entity_timers`, `spawner_state` and `tick`.
+""".
 -spec snapshot(map()) -> ok.
 snapshot(Data) ->
     gen_server:cast(?MODULE, {snapshot, Data}).
 
+-doc """
+Writes a zone snapshot now and waits for it, up to 10 seconds. Takes the
+same `Data` as `snapshot/1`.
+""".
 -spec snapshot_sync(map()) -> ok.
 snapshot_sync(Data) ->
     ok = gen_server:call(?MODULE, {snapshot_sync, Data}, 10000).
 
+-doc "Deletes every snapshot of a world. Asynchronous.".
 -spec delete_world(binary()) -> ok.
 delete_world(WorldId) ->
     gen_server:cast(?MODULE, {delete_world, WorldId}).
 
+-doc "Every zone snapshot row of a world, keyed by `{ZoneX, ZoneY}`.".
 -spec load_snapshots(binary()) -> {ok, map()} | {error, term()}.
 load_snapshots(WorldId) ->
     Q = kura_query:where(kura_query:from(asobi_zone_snapshot), {world_id, WorldId}),
@@ -43,6 +60,7 @@ load_snapshots(WorldId) ->
 
 %% Load a single zone's snapshot. Used on cold (lazy/reaped) zone start so the
 %% load runs in the zone process rather than scanning the whole world.
+-doc "The snapshot row of one zone, or `{error, not_found}`.".
 -spec load_snapshot(binary(), {integer(), integer()}) ->
     {ok, map()} | {error, not_found} | {error, term()}.
 load_snapshot(WorldId, {ZX, ZY}) ->
@@ -72,11 +90,13 @@ rows_to_map([#{zone_x := ZX, zone_y := ZY} = Row | Rest], Acc) ->
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     erlang:send_after(?FLUSH_INTERVAL, self(), flush),
     {ok, #{pending => #{}}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({snapshot_sync, Data}, _From, State) ->
     safe_write_snapshot(Data),
@@ -84,6 +104,7 @@ handle_call({snapshot_sync, Data}, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast({snapshot, Data}, #{pending := Pending} = State) when is_map(Data) ->
     Key = {maps:get(world_id, Data), maps:get(coords, Data)},
@@ -94,6 +115,7 @@ handle_cast({delete_world, WorldId}, State) ->
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(flush, #{pending := Pending} = State) ->
     maps:foreach(fun(_Key, Data) -> safe_write_snapshot(Data) end, Pending),

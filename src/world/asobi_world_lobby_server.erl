@@ -33,6 +33,7 @@ listings for both worlds and matches. Callers read the table directly
 -define(CALL_TIMEOUT, 30000).
 -define(LIST_CACHE_TAB, asobi_world_lobby_cache).
 
+-doc "Starts the lobby server, registered locally as `asobi_world_lobby_server`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -46,6 +47,10 @@ directly is racy.
 find_or_create(Mode) ->
     find_or_create(Mode, undefined).
 
+-doc """
+`find_or_create/1` on behalf of `PlayerId`, which the world lobby uses to
+apply its per-player limit on world creation. `undefined` means no player.
+""".
 -spec find_or_create(binary(), binary() | undefined) ->
     {ok, pid(), map()} | {error, term()}.
 find_or_create(Mode, PlayerId) ->
@@ -101,6 +106,7 @@ cache_listing({Mod, HasCapacity, Joinable} = Key, Listing, ExpiresAt) when
 %% gen_server
 %%--------------------------------------------------------------------
 
+-doc false.
 -spec init([]) -> {ok, #{}}.
 init([]) ->
     %% H3 (2026-05-19): ETS-backed TTL cache for asobi_world_lobby:list_worlds/1.
@@ -118,6 +124,7 @@ init([]) ->
     end,
     {ok, #{}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) ->
     {reply, term(), map()}.
 handle_call({find_or_create, Mode, PlayerId}, _From, State) when
@@ -133,6 +140,7 @@ handle_call({find_or_create_match, Mode, PlayerId}, _From, State) when
 handle_call(_Other, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast({cache_listing, Key, Listing, ExpiresAt}, State) when
     is_tuple(Key), is_list(Listing), is_integer(ExpiresAt)

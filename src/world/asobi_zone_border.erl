@@ -41,7 +41,12 @@ construction rather than by a key convention.
 -export([query_radius/5, query_radius/6, query_rect/5, query_rect/6]).
 -export([owner/4]).
 
+-doc "Zone grid coordinates.".
 -type coords() :: {integer(), integer()}.
+-doc """
+A world's mirror table, or `undefined` for a world without one: writes to it
+do nothing and reads find nothing.
+""".
 -type tab() :: ets:table() | undefined.
 
 -export_type([tab/0]).
@@ -124,17 +129,23 @@ would return every in-zone entity twice.
 query_radius(Tab, Coords, GridSize, Center, Radius) ->
     query_radius(Tab, Coords, GridSize, Center, Radius, #{}).
 
+-doc "`query_radius/5` with `m:asobi_spatial` query options.".
 -spec query_radius(
     tab(), coords(), pos_integer(), {number(), number()}, number(), asobi_spatial:query_opts()
 ) -> [{binary(), map(), float()}].
 query_radius(Tab, Coords, GridSize, Center, Radius, Opts) ->
     asobi_spatial:query_radius(neighbour_entities(Tab, Coords, GridSize), Center, Radius, Opts).
 
+-doc """
+Rectangle query over the eight zones touching `Coords`, never over `Coords`
+itself.
+""".
 -spec query_rect(tab(), coords(), pos_integer(), {number(), number()}, {number(), number()}) ->
     [{binary(), map()}].
 query_rect(Tab, Coords, GridSize, TopLeft, BottomRight) ->
     query_rect(Tab, Coords, GridSize, TopLeft, BottomRight, #{}).
 
+-doc "`query_rect/5` with `m:asobi_spatial` query options.".
 -spec query_rect(
     tab(),
     coords(),
