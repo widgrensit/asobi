@@ -117,6 +117,15 @@ through the same `{ ok = ... }` / `{ error = "..." }` envelope.
 -export([atomize_entities/1, atomize_keys/1]).
 -export([reset_effect_sends/0]).
 
+-doc """
+Installs the `game.*` API, and the bindings of installed extensions, into the
+Luerl state `St0` and returns the new state.
+
+`Ctx` describes the VM being installed into. With `probe => true` every
+effectful function is replaced by an inert stub, because a probe VM re-runs the
+whole script body only to ask it a question such as whether it defines
+`phases()`.
+""".
 -spec install(map(), dynamic()) -> dynamic().
 install(#{probe := true} = Ctx, St0) ->
     %% A probe VM exists only to ask the script a question (e.g. does it
@@ -1960,6 +1969,13 @@ decode_args(Args, St) ->
 %% match. 64 levels covers any realistic game state.
 -define(MAX_DECODE_DEPTH, 64).
 
+-doc """
+Converts a Luerl-decoded value into plain Erlang terms, recursively.
+
+A string-keyed table becomes a map, an integer-keyed table becomes a list in key
+order. Nesting is capped at 64 levels; a deeper subtree is replaced by the atom
+`too_deep`.
+""".
 -spec deep_decode(term()) -> term().
 deep_decode(V) ->
     deep_decode(V, 0).
@@ -2052,17 +2068,16 @@ to_map_acc([{K, V} | T], Acc) when is_binary(K) ->
 to_map_acc([_ | T], Acc) ->
     to_map_acc(T, Acc).
 
-%% Coerce a Luerl-decoded value into a shape `asobi_storage`'s jsonb column
-%% can round-trip. Unlike `to_map/1` (which silently drops anything that
-%% isn't a map or string-keyed proplist), this preserves the JSON-compatible
-%% leaf types — numbers, binaries, booleans, nil, and array-shaped tables.
-%% Game scripts can therefore use plain scalars as storage values:
-%%
-%%   game.storage.player_set(pid, "barrow", "run_loot", 5)
-%%
-%% rather than having to wrap them as `{ n = 5 }` to avoid silent data loss.
-%% Maps and nested tables recurse so e.g. `{ position = { x = 1, y = 2 } }`
-%% round-trips intact.
+-doc """
+Coerces a Luerl-decoded value into a shape the `storage` table's `jsonb` column
+can round-trip.
+
+Unlike a plain map conversion, it keeps the JSON-compatible leaf types: numbers,
+binaries, booleans, `nil` and array-shaped tables, so a script can store a bare
+scalar such as `game.storage.player_set(pid, "barrow", "run_loot", 5)`. Maps
+and nested tables recurse. An empty table becomes `#{}`; anything else, such as
+a function reference, becomes `nil`.
+""".
 -spec to_storage_value(term()) -> dynamic().
 to_storage_value(V) when is_number(V); is_boolean(V); is_binary(V) -> V;
 to_storage_value(nil) ->
@@ -2101,21 +2116,15 @@ to_bin(A) when is_atom(A) -> atom_to_binary(A);
 to_bin(T) -> list_to_binary(io_lib:format("~p", [T])).
 
 %% --- Entity key conversion ---
-%% Lua tables use binary keys ("x"), but every atom-keyed consumer downstream
-%% - asobi_spatial here, and asobi_zone's own tick/crossing/grid logic once
-%% asobi_lua_world hands its decoded entities back across the boundary -
-%% expects atom keys (x). Exported so asobi_lua_world can atomize its
-%% zone_tick/handle_input results before they re-enter the shared,
-%% game-module-agnostic asobi_zone code path. See widgrensit/asobi#270.
-%%
-%% safe_to_atom/1 only atomizes a key if it already exists as an atom
-%% (binary_to_existing_atom), so this is NOT a full normalisation: a Lua
-%% script that stamps an entity with an arbitrary custom field the engine
-%% has never referenced as an atom leaves that one field's key as binary.
-%% The result is a legitimately mixed-key map. That's fine for asobi_zone's
-%% own reads (type/x/y are always atoms already, by construction), but don't
-%% read this as "entities are atom-keyed after this call" - only the fields
-%% asobi's own code already knows about are guaranteed to be.
+
+-doc """
+Converts the keys of every entity map in `Entities` with `atomize_keys/1`.
+Values that are not maps are left alone.
+
+Lua tables use binary keys, but `asobi_zone` and `asobi_spatial` expect atom
+keys, so `m:asobi_lua_world` atomizes its `zone_tick` and `handle_input`
+results before they re-enter the shared zone code.
+""".
 -spec atomize_entities(map()) -> map().
 atomize_entities(Entities) ->
     maps:map(
@@ -2126,10 +2135,14 @@ atomize_entities(Entities) ->
         Entities
     ).
 
-%% Same conversion for a single entity-shaped map: a spawn template's
-%% base_state and a game.zone.spawn override table both become entity fields
-%% inside asobi_zone_spawner:spawn_entity/5, so they have to arrive in the
-%% same key shape zone_tick results do. See widgrensit/asobi_lua#118.
+-doc """
+Converts each binary key of `M` to the atom of the same name, if that atom
+already exists. Any other key is left as it is.
+
+Only `binary_to_existing_atom/1` is used, so this never creates atoms: a custom
+field no asobi code has referenced keeps its binary key, and the result can be a
+mixed-key map.
+""".
 -spec atomize_keys(map()) -> map().
 atomize_keys(M) when is_map(M) ->
     maps:fold(

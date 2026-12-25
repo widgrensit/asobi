@@ -1,4 +1,5 @@
 -module(asobi_steam).
+-moduledoc "Steam sign-in: validates a session ticket through the Steam Web API.".
 
 -export([validate_ticket/1]).
 
@@ -8,6 +9,10 @@
 %% Validate a Steam session ticket via the Steam Web API.
 %% The game client obtains a ticket via ISteamUser::GetAuthSessionTicket
 %% and sends the hex-encoded ticket to this endpoint.
+-doc """
+Validate a hex-encoded ticket from `ISteamUser::GetAuthSessionTicket` and answer
+with the player's Steam claims. Needs `steam_api_key` configured.
+""".
 -spec validate_ticket(binary()) -> {ok, map()} | {error, binary()}.
 validate_ticket(Ticket) when is_binary(Ticket) ->
     case is_hex_ticket(Ticket) of

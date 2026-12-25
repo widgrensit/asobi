@@ -1,9 +1,11 @@
 -module(asobi_player_controller).
+-moduledoc "Player profiles over HTTP, and a player erasing their own account.".
 
 -export([show/1, update/1, erase_self/1]).
 
 -include_lib("kernel/include/logger.hrl").
 
+-doc "`GET /api/v1/players/:id`: a player's public profile.".
 -spec show(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 show(#{bindings := #{~"id" := PlayerId}} = _Req) ->
     case asobi_repo:get(asobi_player, PlayerId) of
@@ -13,6 +15,10 @@ show(#{bindings := #{~"id" := PlayerId}} = _Req) ->
             {asobi_error, ~"player.not_found"}
     end.
 
+-doc """
+`PUT /api/v1/players/:id`: update the caller's own `display_name`, `avatar_url`
+or `metadata`.
+""".
 -spec update(cowboy_req:req()) ->
     {json, map()} | {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 update(
@@ -54,6 +60,11 @@ update(
 %% nowhere else, so there is no id to tamper with. Erasing somebody else stays
 %% behind the ops plane's `erasure` capability, which is the real asymmetry
 %% between the two routes.
+-doc """
+`POST /api/v1/players/me/erase`: erase the caller's own account. An account with
+a password must echo it as `password`; a guest or provider-only account passes
+on the session alone.
+""".
 -spec erase_self(cowboy_req:req()) ->
     {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 erase_self(#{auth_data := #{player_id := PlayerId}} = Req) when is_binary(PlayerId) ->

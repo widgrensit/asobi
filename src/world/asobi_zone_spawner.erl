@@ -1,7 +1,12 @@
 -module(asobi_zone_spawner).
 
-%% Pure functional spawn template registry with respawn queue.
-%% Stored in zone state, ticked each zone tick.
+-moduledoc """
+Spawn templates and the respawn queue for one zone. Pure functional: the
+state lives in the zone, which spawns entities from templates, reports
+removals with `entity_removed/3` and calls `tick/2` each zone tick to collect
+the respawns that are due. Persisted in zone snapshots through `serialise/1`
+and `deserialise/1`.
+""".
 
 -export([new/1, new/0]).
 -export([spawn_entity/3, spawn_entity/4, spawn_entity/5]).
@@ -12,6 +17,10 @@
 
 -export_type([state/0, spawn_template/0, respawn_rule/0]).
 
+-doc """
+A spawn template: the entity `type`, the `base_state` every entity starts
+from, and an optional respawn rule.
+""".
 -type spawn_template() :: #{
     template_id := binary(),
     type := binary(),
@@ -20,6 +29,11 @@
     respawn => respawn_rule() | undefined
 }.
 
+-doc """
+When a removed entity comes back: `delay` milliseconds after removal plus a
+random 1 to `jitter` milliseconds. No respawn is scheduled once the template's
+total spawn count has reached `max_respawns`.
+""".
 -type respawn_rule() :: #{
     strategy := timer,
     delay := non_neg_integer(),
@@ -35,6 +49,7 @@
     respawn_at := pos_integer()
 }.
 
+-doc "The spawner state of one zone.".
 -opaque state() :: #{
     templates := #{binary() => spawn_template()},
     respawn_queue := [spawn_request()],
@@ -47,10 +62,12 @@
 %% Constructor
 %% -------------------------------------------------------------------
 
+-doc "A spawner with no templates.".
 -spec new() -> state().
 new() ->
     new(#{}).
 
+-doc "A spawner with the given templates, keyed by template id.".
 -spec new(#{binary() => spawn_template()}) -> state().
 new(Templates) ->
     #{
@@ -65,17 +82,24 @@ new(Templates) ->
 %% Spawn an entity from a template
 %% -------------------------------------------------------------------
 
+-doc "`spawn_entity/4` with no overrides.".
 -spec spawn_entity(binary(), {number(), number()}, state()) ->
     {ok, {binary(), map()}, state()} | {error, unknown_template}.
 spawn_entity(TemplateId, Pos, State) ->
     spawn_entity(TemplateId, Pos, #{}, State).
 
+-doc "`spawn_entity/5` with a fresh entity id.".
 -spec spawn_entity(binary(), {number(), number()}, map(), state()) ->
     {ok, {binary(), map()}, state()} | {error, unknown_template}.
 spawn_entity(TemplateId, Pos, Overrides, State) ->
     EntityId = asobi_id:generate(),
     spawn_entity(TemplateId, EntityId, Pos, Overrides, State).
 
+-doc """
+Builds an entity from a template: its `base_state` merged with `Overrides`,
+plus `x`, `y` and `type`. Returns the entity id and entity, and counts the
+spawn against the template.
+""".
 -spec spawn_entity(binary(), binary(), {number(), number()}, map(), state()) ->
     {ok, {binary(), map()}, state()} | {error, unknown_template}.
 spawn_entity(TemplateId, EntityId, {X, Y} = Pos, Overrides, #{templates := Templates} = State) ->
@@ -103,6 +127,11 @@ spawn_entity(TemplateId, EntityId, {X, Y} = Pos, Overrides, #{templates := Templ
 %% Notify entity removed — schedules respawn if applicable
 %% -------------------------------------------------------------------
 
+-doc """
+Reports that an entity was removed at `Now` (ms). If its template has a
+respawn rule that still allows it, a respawn is queued with the same entity id
+and position, without the original overrides.
+""".
 -spec entity_removed(binary(), pos_integer(), state()) -> state().
 entity_removed(EntityId, Now, #{entity_templates := ET} = State) ->
     case maps:find(EntityId, ET) of
@@ -147,6 +176,11 @@ schedule_respawn(EntityId, TemplateId, Now, #{templates := Templates} = State) -
 %% Tick — returns entities ready to respawn
 %% -------------------------------------------------------------------
 
+-doc """
+Spawns every queued respawn due at `Now` (ms). Returns the respawned entities
+with their positions, and the template ids of respawns whose template no
+longer exists.
+""".
 -spec tick(pos_integer(), state()) ->
     {[{binary(), map(), {number(), number()}}], [{binary(), unknown_template}], state()}.
 tick(Now, #{respawn_queue := Queue} = State) ->
@@ -190,13 +224,16 @@ process_respawns(
 %% Queries
 %% -------------------------------------------------------------------
 
+-doc "The templates, keyed by template id.".
 -spec get_templates(state()) -> #{binary() => spawn_template()}.
 get_templates(#{templates := T}) -> T.
 
+-doc "Replaces the templates.".
 -spec set_templates(#{binary() => spawn_template()}, state()) -> state().
 set_templates(Templates, State) ->
     State#{templates => Templates}.
 
+-doc "How many entities have been spawned from a template, respawns included.".
 -spec get_spawn_count(binary(), state()) -> non_neg_integer().
 get_spawn_count(TemplateId, #{spawn_counts := C}) ->
     maps:get(TemplateId, C, 0).
@@ -213,6 +250,10 @@ work worth doing to decide not to do work.
 has_pending(#{respawn_queue := []}) -> false;
 has_pending(#{respawn_queue := _}) -> true.
 
+-doc """
+A plain map with the pending respawn count, the total spawned and the number
+of tracked entities.
+""".
 -spec info(state()) -> map().
 info(#{respawn_queue := Q, spawn_counts := C, entity_templates := ET}) ->
     #{
@@ -225,6 +266,10 @@ info(#{respawn_queue := Q, spawn_counts := C, entity_templates := ET}) ->
 %% Serialisation (for zone snapshots)
 %% -------------------------------------------------------------------
 
+-doc """
+Encodes the respawn queue, spawn counts and tracked entities as a JSON-safe
+map for a zone snapshot. Templates are not included.
+""".
 -spec serialise(state()) -> map().
 serialise(#{
     respawn_queue := Queue,
@@ -243,6 +288,10 @@ serialise(#{
         )
     }.
 
+-doc """
+Restores state written by `serialise/1`, with no templates; set them with
+`set_templates/2`.
+""".
 -spec deserialise(map()) -> state().
 deserialise(Data) ->
     #{

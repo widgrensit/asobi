@@ -1,4 +1,8 @@
 -module(asobi_player_stats).
+-moduledoc """
+The `player_stats` table: per-player match counters, one row per player keyed on
+`player_id`.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -11,6 +15,10 @@
 %% Create the stats row for a newly-created player. Shared by the register,
 %% OAuth, and guest paths. Logs and swallows insert errors so a stats blip
 %% never blocks account creation, but leaves a trace (F-25).
+-doc """
+Create the stats row for a newly created player. An insert failure is logged and
+swallowed, so it never blocks account creation.
+""".
 -spec init(binary()) -> ok.
 init(PlayerId) ->
     CS = kura_changeset:cast(?MODULE, #{}, #{player_id => PlayerId}, [player_id]),
@@ -53,16 +61,17 @@ record_match([], _Result) ->
 record_match(Participants, Result) ->
     Winners = in_roster(Participants, declared(Result, winners, winner)),
     Losers = losers(Participants, Winners, Result),
-    lists:foreach(
-        fun(PlayerId) ->
-            bump(PlayerId, tally(PlayerId, Winners), tally(PlayerId, Losers))
-        end,
-        Participants
-    ).
+    _ = [
+        bump(PlayerId, tally(PlayerId, Winners), tally(PlayerId, Losers))
+     || PlayerId <- Participants
+    ],
+    ok.
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"player_stats".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -76,9 +85,11 @@ fields() ->
         #kura_field{name = updated_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [

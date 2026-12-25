@@ -1,5 +1,12 @@
 -module(asobi_world_lobby).
 
+-moduledoc """
+World discovery and creation: lists running worlds across the cluster, finds
+a world with room for a mode or creates one, and enforces the global and
+per-player caps on concurrent worlds (`world_max`, `world_max_per_player`).
+`find_or_create/1,2` serialise through `m:asobi_world_lobby_server`.
+""".
+
 -export([
     list_worlds/0, list_worlds/1, find_or_create/1, find_or_create/2, create_world/1, create_world/2
 ]).
@@ -43,6 +50,10 @@ in-memory on the cached list.
 list_worlds_cached() ->
     list_worlds_cached(#{}).
 
+-doc """
+`list_worlds_cached/0` with filters. Only `has_capacity` and `mode` are
+applied, and only listed worlds are returned.
+""".
 -spec list_worlds_cached(map()) -> [map()].
 list_worlds_cached(Filters) ->
     HasCapacity = maps:get(has_capacity, Filters, false),
@@ -76,6 +87,10 @@ same mode. Serializing closes the window.
 find_or_create(Mode) ->
     find_or_create(Mode, undefined).
 
+-doc """
+`find_or_create/1` on behalf of `PlayerId`: a world created for the call
+counts towards that player's cap. `undefined` means no player.
+""".
 -spec find_or_create(binary(), binary() | undefined) ->
     {ok, pid(), map()} | {error, term()}.
 find_or_create(Mode, PlayerId) ->
@@ -90,6 +105,10 @@ serializer holds no state and just delegates back here.
 find_or_create_unsafe(Mode) ->
     find_or_create_unsafe(Mode, undefined).
 
+-doc """
+`find_or_create_unsafe/1` on behalf of `PlayerId`. Returns
+`{error, quick_play_disabled}` for a mode with `quick_play => false`.
+""".
 -spec find_or_create_unsafe(binary(), binary() | undefined) ->
     {ok, pid(), map()} | {error, term()}.
 find_or_create_unsafe(Mode, PlayerId) ->
@@ -214,6 +233,7 @@ register_world_owner(WorldPid, PlayerId) when is_binary(PlayerId) ->
     pg:join(?PG_SCOPE, {asobi_owned_worlds, PlayerId}, WorldPid),
     ok.
 
+-doc "The number of running worlds `PlayerId` created.".
 -spec player_owned_world_count(binary()) -> non_neg_integer().
 player_owned_world_count(PlayerId) when is_binary(PlayerId) ->
     length(pg:get_members(?PG_SCOPE, {asobi_owned_worlds, PlayerId})).
@@ -222,6 +242,10 @@ player_owned_world_count(PlayerId) when is_binary(PlayerId) ->
 global_world_count() ->
     length(pg:get_members(?PG_SCOPE, asobi_owned_worlds_global)).
 
+-doc """
+The current world counts and caps: `global`, `global_max`, and for
+`PlayerId` (0 when `undefined`) `player` and `player_max`.
+""".
 -spec world_capacity_state(binary() | undefined) -> map().
 world_capacity_state(PlayerId) ->
     Per =

@@ -34,7 +34,12 @@ it would look exactly like a working merge and lose writes.
 
 -export_type([ops/0, operator/0]).
 
+-doc "A merge operator, as an atom.".
 -type operator() :: set | set_if_absent | incr | min | max | latch.
+-doc """
+A merge: field names mapped to single-key operator tables, such as `#{~"hull" =>
+#{~"min" => 40}}`.
+""".
 -type ops() :: #{binary() => map()}.
 
 -doc "Every operator name, as it is written in Lua.".

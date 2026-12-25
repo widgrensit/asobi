@@ -218,6 +218,7 @@ set_initial_zone_states(Ref, ZoneStates) when is_map(ZoneStates) ->
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init(map()) -> {ok, map()}.
 init(Opts) ->
     WorldId = maps:get(world_id, Opts),
@@ -271,6 +272,7 @@ init(Opts) ->
 %% manager is `transient` under a ONE_FOR_ALL supervisor, so a function_clause
 %% here takes the zone supervisor, the ticker, the world server and every zone
 %% with it. A caller that sends nonsense gets an error, not a dead world.
+-doc false.
 handle_call({ensure_zone, {ZX, ZY} = Coords}, _From, #{ets_tab := Tab} = State) when
     is_integer(ZX), is_integer(ZY)
 ->
@@ -345,6 +347,7 @@ handle_call(get_active_zones, _From, #{ets_tab := Tab} = State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast({touch_zone, Coords}, State) ->
     touch(Coords, State),
@@ -382,6 +385,7 @@ handle_cast({zone_terminated, Coords, ZonePid}, #{ets_tab := Tab} = State) ->
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info({reap_idle, Ref}, #{reap_ref := Ref} = State) ->
     State1 = reap_idle_zones(State),
@@ -418,6 +422,7 @@ handle_info(_Info, State) ->
 %% zones' DOWNs are never processed either. A consumer deriving a live-zone
 %% gauge from opened minus closed must key it on world_id and drop the world's
 %% counters when the world ends - see ADR 0005.
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, #{ets_tab := Tab, stamp_tab := StampTab}) ->
     ets:delete(Tab),

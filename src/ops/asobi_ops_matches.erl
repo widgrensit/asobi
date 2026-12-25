@@ -30,6 +30,10 @@ console can page through match history and know how much of it there is.
 -spec sortable() -> asobi_ops_params:sort_allowlist().
 sortable() -> ?SORTABLE.
 
+-doc """
+The match records query for `Params`: sorted (default newest first) and
+filtered, or the rejected parameter.
+""".
 -spec query(asobi_ops_params:params()) ->
     {ok, #kura_query{}}
     | {error, {unknown_sort, binary()} | {unknown_order, binary()} | {invalid_filter, binary()}}.

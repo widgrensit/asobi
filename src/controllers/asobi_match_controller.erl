@@ -1,4 +1,5 @@
 -module(asobi_match_controller).
+-moduledoc "Match history and the list of live matches.".
 
 -export([show/1, index/1, live/1]).
 
@@ -17,8 +18,9 @@ public_record(Record) ->
     maps:with([id, mode, status, result, started_at, finished_at, inserted_at], Record).
 
 -doc """
-Live, joinable matches. `index/1` reads the record table, which is
-finished-match history; this enumerates running match processes.
+`GET /api/v1/matches/live`: live, joinable matches. `index/1` reads the record
+table, which is finished-match history; this enumerates running match
+processes.
 """.
 -spec live(cowboy_req:req()) -> {json, map()}.
 live(#{qs := Qs} = _Req) when is_binary(Qs) ->
@@ -44,6 +46,7 @@ live(#{qs := Qs} = _Req) when is_binary(Qs) ->
 live(_Req) ->
     {json, #{matches => asobi_match_lobby:list_matches_cached(#{})}}.
 
+-doc "`GET /api/v1/matches/:id`: one finished match record, without its player roster.".
 -spec show(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 show(#{bindings := #{~"id" := MatchId}} = _Req) ->
     case asobi_repo:get(asobi_match_record, MatchId) of
@@ -51,6 +54,10 @@ show(#{bindings := #{~"id" := MatchId}} = _Req) ->
         {error, not_found} -> {asobi_error, ~"match.not_found"}
     end.
 
+-doc """
+`GET /api/v1/matches`: finished match records, newest first, optionally filtered
+by `mode` and `status`. `limit` defaults to 50, at most 200.
+""".
 -spec index(cowboy_req:req()) -> {json, map()}.
 index(#{qs := Qs} = _Req) when is_binary(Qs) ->
     Params = cow_qs:parse_qs(Qs),

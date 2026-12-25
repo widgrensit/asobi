@@ -77,6 +77,15 @@ the interval makes that 5 per zone with reload latency no human can perceive
 %% Smallest gap between two `stat()` calls on one bridge's script.
 -define(DEFAULT_POLL_INTERVAL_MS, 200).
 
+-doc """
+Reloads the script behind a bridge state if its file has changed, and returns
+the updated state.
+
+Polls the file's mtime at most once per `reload_poll_interval_ms`, and never
+when `reload_mode/0` is `off`. A successful reload sets `just_reloaded => true`
+for the call that reloaded; every call clears it first. A script that fails to
+load keeps the old code running.
+""".
 -spec maybe_hot_reload(map()) -> map().
 maybe_hot_reload(State) ->
     %% just_reloaded is a one-tick signal, not a state field - clear it
@@ -150,6 +159,11 @@ do_maybe_reload(State) ->
 %% OS env var so operators can flip the dial without editing sys.config in a
 %% container deploy. Anything we don't recognise is treated as `auto` so a
 %% typo doesn't silently disable reload.
+-doc """
+The configured reload mode: `reload_mode` from the environment (see
+`m:asobi_lua_env`), else `off` when `ASOBI_LUA_RELOAD` is `off` or `OFF`, else
+`auto`.
+""".
 -spec reload_mode() -> auto | off.
 reload_mode() ->
     case asobi_lua_env:get_env(reload_mode) of

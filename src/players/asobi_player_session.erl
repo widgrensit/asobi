@@ -1,18 +1,29 @@
 -module(asobi_player_session).
+-moduledoc """
+One process per connected WebSocket: tracks the player in `m:asobi_presence`,
+remembers the match, world and zone they are in, and relays their messages to
+the socket.
+
+Started under `asobi_player_session_sup` and stopped when the socket process
+exits.
+""".
 -behaviour(gen_server).
 
 -export([start_link/2, stop/1]).
 -export([get_state/1, update_presence/2, set_zone/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
+-doc "Start a session for `PlayerId`, monitoring the WebSocket process `WsPid`.".
 -spec start_link(binary(), pid()) -> gen_server:start_ret().
 start_link(PlayerId, WsPid) ->
     gen_server:start_link(?MODULE, #{player_id => PlayerId, ws_pid => WsPid}, []).
 
+-doc "Stop a session normally.".
 -spec stop(pid()) -> ok.
 stop(Pid) ->
     gen_server:stop(Pid, normal, 5000).
 
+-doc "The session's state map.".
 -spec get_state(pid()) -> map().
 get_state(Pid) ->
     case gen_server:call(Pid, get_state) of
@@ -20,6 +31,7 @@ get_state(Pid) ->
         _ -> #{}
     end.
 
+-doc "Set the player's presence status and publish it through `m:asobi_presence`.".
 -spec update_presence(pid(), map()) -> ok.
 update_presence(Pid, Status) ->
     gen_server:cast(Pid, {update_presence, Status}).
@@ -28,10 +40,15 @@ update_presence(Pid, Status) ->
 %% replies world.joined, so an immediately-following world.input is routed to the
 %% right zone instead of being silently dropped while the async {world_joined,...}
 %% message is still in flight.
+-doc """
+Bind the world and zone the player has joined, synchronously, so input sent
+straight after the join reaches the right zone.
+""".
 -spec set_zone(pid(), pid(), pid() | undefined) -> ok.
 set_zone(Pid, WorldPid, ZonePid) ->
     ok = gen_server:call(Pid, {set_zone, WorldPid, ZonePid}).
 
+-doc false.
 -spec init(map()) -> {ok, map()}.
 init(#{player_id := PlayerId, ws_pid := WsPid}) ->
     process_flag(trap_exit, true),
@@ -47,6 +64,7 @@ init(#{player_id := PlayerId, ws_pid := WsPid}) ->
         connected_at => erlang:system_time(millisecond)
     }}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call(get_state, _From, State) ->
     {reply, State, State};
@@ -55,6 +73,7 @@ handle_call({set_zone, WorldPid, ZonePid}, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast({update_presence, Status}, #{player_id := PlayerId} = State) when is_map(Status) ->
     asobi_presence:update(PlayerId, Status),
@@ -81,6 +100,7 @@ handle_cast({reconnect_world, WorldPid}, #{player_id := PlayerId} = State) when
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()} | {stop, term(), map()}.
 handle_info({'DOWN', _Ref, process, WsPid, _Reason}, #{ws_pid := WsPid} = State) ->
     {stop, normal, State};
@@ -127,6 +147,7 @@ handle_info({asobi_message, _} = Msg, #{ws_pid := WsPid} = State) ->
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, #{player_id := PlayerId, channels := Channels}) ->
     asobi_presence:untrack(PlayerId),

@@ -1,7 +1,15 @@
 -module(asobi_leaderboard_controller).
+-moduledoc """
+Leaderboard reads, and client score submission for boards that allow it.
+
+Client writes are off by default: a board accepts them only when its id is in
+the `leaderboard_client_submit` application env, or that env is `all`.
+Server-side game logic calls `asobi_leaderboard_server:submit/3` directly.
+""".
 
 -export([top/1, around/1, submit/1]).
 
+-doc "`GET /api/v1/leaderboards/:id`: the top entries, `limit` 1 to 100 (default 100).".
 -spec top(cowboy_req:req()) -> {json, map()}.
 top(#{bindings := #{~"id" := BoardId}, qs := Qs} = _Req) when is_binary(BoardId), is_binary(Qs) ->
     Params = cow_qs:parse_qs(Qs),
@@ -10,6 +18,10 @@ top(#{bindings := #{~"id" := BoardId}, qs := Qs} = _Req) when is_binary(BoardId)
     Entries = asobi_leaderboard_server:top(BoardId, Limit),
     {json, #{entries => format_entries(BoardId, Entries)}}.
 
+-doc """
+`GET /api/v1/leaderboards/:id/around/:player_id`: the entries within `range`
+places of the player, 1 to 50 (default 5).
+""".
 -spec around(cowboy_req:req()) -> {json, map()}.
 around(#{bindings := #{~"id" := BoardId, ~"player_id" := PlayerId}, qs := Qs} = _Req) when
     is_binary(BoardId), is_binary(PlayerId), is_binary(Qs)
@@ -21,6 +33,10 @@ around(#{bindings := #{~"id" := BoardId, ~"player_id" := PlayerId}, qs := Qs} = 
     Entries = asobi_leaderboard_server:around(BoardId, PlayerId, Range),
     {json, #{entries => format_entries(BoardId, Entries)}}.
 
+-doc """
+`POST /api/v1/leaderboards/:id`: submit the caller's `score`, for a board that
+allows client writes. Answers with the stored score and the caller's rank.
+""".
 -spec submit(cowboy_req:req()) ->
     {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 submit(

@@ -48,6 +48,7 @@ every client watching that zone; a loud failure is a capacity conversation.
 
 -define(GEN_SPACE, 256).
 
+-doc "A zone's mapping between entity ids and their slot and generation.".
 -opaque slots() :: #{
     by_id := #{binary() => {non_neg_integer(), 0..255}},
     by_slot := #{non_neg_integer() => binary()},

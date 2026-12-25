@@ -65,6 +65,7 @@ prevents the WS path from drifting and silently allowing DM eavesdropping.
 
 -define(MAX_CHANNEL_ID_BYTES, 256).
 
+-doc "Whether `PlayerId` may use `ChannelId`, by the channel id schemes in the module docs.".
 -spec authorized(binary(), binary()) -> boolean().
 authorized(ChannelId, PlayerId) when is_binary(ChannelId), is_binary(PlayerId) ->
     case classify(ChannelId) of

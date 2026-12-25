@@ -46,6 +46,11 @@ in its state.
 %% `{asobi, [{max_bot_state_words, N}]}`.
 -define(DEFAULT_MAX_STATE_WORDS, 1_250_000).
 
+-doc """
+Starts a bot that joins the match at `MatchPid` as player `BotId` and runs the
+Lua script at `LuaScript` each tick. With `undefined`, or a script that fails to
+load, the bot joins without an AI script.
+""".
 -spec start_link(pid(), binary(), binary() | undefined) -> gen_server:start_ret().
 start_link(MatchPid, BotId, LuaScript) ->
     gen_server:start_link(
@@ -58,6 +63,7 @@ start_link(MatchPid, BotId, LuaScript) ->
         []
     ).
 
+-doc false.
 -spec init(map()) -> {ok, map()} | {stop, term()}.
 init(#{match_pid := MatchPid, bot_id := BotId, lua_script := LuaScript}) ->
     asobi_presence:track_bot(BotId, self()),
@@ -102,6 +108,7 @@ match_id(MatchPid) ->
         _:_ -> undefined
     end.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()} | {stop, term(), map()}.
 handle_info(tick, #{phase := playing} = State) ->
     State1 = send_input(State),
@@ -150,10 +157,12 @@ handle_presence_message(Message, #{bot_id := BotId} = State) when is_tuple(Messa
 handle_presence_message(_, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, ok, map()}.
 handle_call(_, _From, State) ->
     {reply, ok, State}.
@@ -161,12 +170,17 @@ handle_call(_, _From, State) ->
 %% The Luerl state runs to megabytes, and a crash report or a `sys:get_status`
 %% would format the whole of it on the logger's process. Nothing reading a bot's
 %% status needs it.
+-doc false.
 -spec format_status(gen_server:format_status()) -> gen_server:format_status().
 format_status(#{state := State} = Status) when is_map(State) ->
     Status#{state => State#{lua_state => '#luerl{}'}};
 format_status(Status) ->
     Status.
 
+-doc """
+The `gen_server` terminate callback. Untracks the bot from presence and leaves
+its match, so stopping the bot process is what removes it from the roster.
+""".
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, #{bot_id := BotId, match_pid := MatchPid}) ->
     asobi_presence:untrack_bot(BotId, self()),

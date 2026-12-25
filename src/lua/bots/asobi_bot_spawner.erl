@@ -46,6 +46,7 @@ it to answer the join.
 -define(SCAN_INTERVAL, 2000).
 -define(PG_SCOPE, nova_scope).
 
+-doc "Starts the spawner, registered locally as `asobi_bot_spawner`.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -97,12 +98,14 @@ is_bot_name_char(C) when C >= $0, C =< $9 -> true;
 is_bot_name_char(C) when C =:= $_; C =:= $- -> true;
 is_bot_name_char(_) -> false.
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     erlang:send_after(?CHECK_INTERVAL, self(), check_queue),
     erlang:send_after(?SCAN_INTERVAL, self(), scan_matches),
     {ok, #{known => #{}}}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(check_queue, State) ->
     fill_queue_with_bots(),
@@ -115,6 +118,7 @@ handle_info(scan_matches, #{known := Known} = State) ->
 handle_info(_, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast({add_bot, MatchPid, Name}, State) when is_pid(MatchPid), is_binary(Name) ->
     do_add_bot(MatchPid, Name),
@@ -279,6 +283,7 @@ stop_bot(Pid) ->
         _:_ -> ok
     end.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, ok, map()}.
 handle_call(_, _From, State) -> {reply, ok, State}.
 

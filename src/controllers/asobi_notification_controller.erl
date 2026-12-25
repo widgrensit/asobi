@@ -1,7 +1,12 @@
 -module(asobi_notification_controller).
+-moduledoc "The caller's notifications: listing, marking read and deleting.".
 
 -export([index/1, mark_read/1, delete/1]).
 
+-doc """
+`GET /api/v1/notifications`: the caller's notifications, newest first,
+optionally filtered by `read`. `limit` defaults to 50, at most 200.
+""".
 -spec index(cowboy_req:req()) -> {json, map()}.
 index(#{auth_data := #{player_id := PlayerId}, qs := Qs} = _Req) when
     is_binary(PlayerId), is_binary(Qs)
@@ -19,6 +24,7 @@ index(#{auth_data := #{player_id := PlayerId}, qs := Qs} = _Req) when
     {ok, Notifications} = asobi_repo:all(Q2),
     {json, #{notifications => Notifications}}.
 
+-doc "`PUT /api/v1/notifications/:id/read`: mark one of the caller's notifications read.".
 -spec mark_read(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 mark_read(#{bindings := #{~"id" := NotifId}, auth_data := #{player_id := PlayerId}} = _Req) ->
     case asobi_repo:get(asobi_notification, NotifId) of
@@ -32,6 +38,7 @@ mark_read(#{bindings := #{~"id" := NotifId}, auth_data := #{player_id := PlayerI
             {asobi_error, ~"notification.not_found"}
     end.
 
+-doc "`DELETE /api/v1/notifications/:id`: delete one of the caller's notifications.".
 -spec delete(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 delete(#{bindings := #{~"id" := NotifId}, auth_data := #{player_id := PlayerId}} = _Req) ->
     case asobi_repo:get(asobi_notification, NotifId) of

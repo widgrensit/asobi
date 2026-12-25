@@ -1,4 +1,13 @@
 -module(asobi_ws_handler).
+
+-moduledoc """
+The WebSocket endpoint at `/ws`. One process per connection: it enforces the
+per-IP connect rate limit and the optional Origin allowlist
+(`ws_allowed_origins`), waits for `session.connect`, then routes client
+frames to matches, worlds, the matchmaker, chat, votes and extensions, and
+pushes their events back. The frames are described in the WebSocket protocol
+guide.
+""".
 -behaviour(nova_websocket).
 
 -export([init/1, websocket_init/1, websocket_handle/2, websocket_info/2, terminate/3]).
@@ -81,6 +90,7 @@
     ~"vote_vetoed"
 ]).
 
+-doc false.
 -spec init(map()) -> {ok, map()}.
 init(#{req := Req} = State) ->
     %% Capture peer IP and Origin before the upgrade so websocket_init can run
@@ -92,6 +102,7 @@ init(#{req := Req} = State) ->
 init(State) ->
     {ok, State#{session => undefined, peer_ip => ~"unknown", origin => undefined}}.
 
+-doc false.
 -spec websocket_init(map()) -> {ok, map()} | {reply, {close, 1008, binary()}, map()}.
 websocket_init(#{peer_ip := PeerIp} = State) ->
     %% Per-IP connect limiter FIRST: spending a token IS the flood defence, so
@@ -123,6 +134,7 @@ websocket_init(State) ->
 %% may open the socket. A missing Origin header is a non-browser client
 %% (Defold/Unity native etc.) - it cannot be a CSWSH vector, so it always
 %% passes regardless of the allowlist.
+-doc false.
 -spec origin_allowed(binary() | undefined) -> boolean().
 origin_allowed(undefined) ->
     true;
@@ -284,6 +296,7 @@ negotiate_wire(_Payload) ->
 -spec binary_wire(map()) -> boolean().
 binary_wire(State) -> maps:get(wire, State, ~"json") =:= ~"binary".
 
+-doc false.
 -spec websocket_handle({text | binary, binary()}, map()) ->
     {ok, map()} | {reply, {text, binary()}, map()}.
 websocket_handle({text, Raw}, State) ->
@@ -330,6 +343,7 @@ websocket_handle({binary, _Data}, State) ->
 websocket_handle(_Frame, State) ->
     {ok, State}.
 
+-doc false.
 -spec websocket_info(term(), map()) ->
     {ok, map()}
     | {reply, {text, binary()}, map()}
@@ -581,6 +595,7 @@ plain_tag(_) ->
 %% One clause rather than two: the session must be stopped whether or not this
 %% process was counted, and a version that pattern-matched both conditions
 %% together could skip the stop for a state shape nobody anticipated.
+-doc false.
 terminate(_Reason, _Req, State) when is_map(State) ->
     case maps:is_key(connected_at, State) of
         true -> asobi_telemetry:ws_disconnected();
@@ -1455,6 +1470,10 @@ to_reason_binary(R) when is_binary(R) -> R;
 %% it is and the detail stays in the logs.
 to_reason_binary(_) -> ~"internal".
 
+-doc """
+The event names under `match.` and `world.` that asobi emits itself, which a
+game's custom event may not use.
+""".
 -spec reserved_event_names() -> [binary()].
 reserved_event_names() -> ?RESERVED_EVENT_NAMES.
 
@@ -1470,6 +1489,13 @@ reserved_event_names() -> ?RESERVED_EVENT_NAMES.
 %%    zone/match broadcast fan-out, disconnecting the whole world/match;
 %%  - a name equal to a reserved suffix would forge a frame byte-identical
 %%    to a genuine authoritative event (e.g. `world.tick`, `match.state`).
+-doc """
+Converts a match or world event name to the binary sent as the frame's type.
+An atom is trusted as-is. A binary, which comes from game code, must be 1 to
+64 bytes of ASCII letters, digits, `_` or `-` and not a reserved name;
+otherwise it returns `{error, invalid_event_name}` or
+`{error, reserved_event_name}`.
+""".
 -spec event_name_binary(atom() | binary()) -> {ok, binary()} | {error, atom()}.
 event_name_binary(Event) when is_atom(Event) ->
     {ok, atom_to_binary(Event)};
@@ -1492,6 +1518,10 @@ event_name_binary(Event) when is_binary(Event) ->
 %% `world.foo.bar` sub-namespace. Spec'd over `term()`, not `byte()`: it is a
 %% `lists:all/2` predicate and must stay `fun((term()) -> boolean())` for
 %% eqwalizer, which its `_ -> false` total clause honours for any term.
+-doc """
+Whether a character may appear in a custom event name: an ASCII letter,
+digit, `_` or `-`.
+""".
 -spec is_event_name_char(term()) -> boolean().
 is_event_name_char(C) when C >= $a, C =< $z -> true;
 is_event_name_char(C) when C >= $A, C =< $Z -> true;

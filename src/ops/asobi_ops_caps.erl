@@ -27,8 +27,11 @@ it, so an untagged or mis-mounted route is closed rather than open.
 
 -export([classes/0, class/2, authorised/2, class_names/0, class_of/1]).
 
+-doc "A capability class. A route requires exactly one.".
 -type class() :: read | player_data | config | erasure.
+-doc "One path segment of a route below `/api/v1/ops`; `'_'` matches any binding.".
 -type segment() :: binary() | '_'.
+-doc "A route table entry: method, path segments and the class it requires.".
 -type route() :: {atom(), [segment()], class()}.
 
 -export_type([class/0, route/0]).

@@ -1,4 +1,5 @@
 -module(asobi_tls_client).
+-moduledoc false.
 
 -export([http_options/0, http_options/1, ssl_options/0]).
 

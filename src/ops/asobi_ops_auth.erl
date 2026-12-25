@@ -76,7 +76,17 @@ for this class".
 %% source names a way of holding operator capabilities; this one names their
 %% absence, so `caps` is always `[]` and a reader must not infer permission from
 %% the row. See ADR 0007.
+-doc """
+How the actor holds its capabilities: the static operator secret, a minted cloud
+token, a local console user, the node's own shell, or a player acting on their
+own record (`subject`, with no capabilities).
+""".
 -type source() :: static_secret | cloud | local_user | shell | subject.
+-doc """
+Who is acting on the ops plane, with the capability classes they hold.
+`attested` is true only when `id` is a verified identity rather than a
+self-declared label.
+""".
 -type actor() :: #{
     id := binary(),
     display := binary(),
@@ -340,5 +350,9 @@ presented(Req) ->
 
 -spec deny() -> {false, 403, #{binary() => binary()}, binary()}.
 deny() ->
-    Body = iolist_to_binary(json:encode(asobi_error:object(~"forbidden"))),
+    deny(asobi_error:object(~"forbidden")).
+
+-spec deny(map()) -> {false, 403, #{binary() => binary()}, binary()}.
+deny(Object) ->
+    Body = iolist_to_binary(json:encode(Object)),
     {false, 403, #{~"content-type" => ~"application/json"}, Body}.

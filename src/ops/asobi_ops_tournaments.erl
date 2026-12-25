@@ -37,6 +37,10 @@ and a lookup must not be able to hang on one busy tournament.
 -spec sortable() -> asobi_ops_params:sort_allowlist().
 sortable() -> ?SORTABLE.
 
+-doc """
+The tournaments query for `Params`: sorted (default latest start first) and
+filtered, or the rejected parameter.
+""".
 -spec query(asobi_ops_params:params()) ->
     {ok, #kura_query{}}
     | {error, {unknown_sort, binary()} | {unknown_order, binary()} | {invalid_filter, binary()}}.

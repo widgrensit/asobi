@@ -94,6 +94,10 @@ rows so the table doesn't grow unbounded under attack.
 -define(DEFAULT_TTL_MS, 60_000).
 -define(DEFAULT_NEGATIVE_TTL_MS, 5_000).
 
+-doc """
+Start the cache server, registered locally as `asobi_auth_cache`, which owns the
+tables and sweeps expired rows.
+""".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -102,6 +106,14 @@ start_link() ->
 %% back to nova_auth_refresh and populates the cache. Both call sites
 %% (`asobi_ws_handler:authenticate/1` and `asobi_auth_plugin:verify/1`)
 %% should call this rather than nova_auth_refresh directly.
+-doc """
+Resolve an access token to its player, from the cache or else from
+`nova_auth_refresh`, caching the answer. A banned player answers `{error,
+banned}`.
+
+The single entry point for token resolution: `asobi_ws_handler` and
+`asobi_auth_plugin:verify/1` call this rather than `nova_auth_refresh`.
+""".
 -spec resolve_token(binary()) -> {ok, map()} | {error, term()}.
 resolve_token(Token) when is_binary(Token) ->
     ensure_active(lookup(Token));
@@ -112,7 +124,7 @@ resolve_token(_) ->
 lookup(Token) ->
     Now = erlang:system_time(millisecond),
     case ets:lookup(?TABLE, key(Token)) of
-        [{_, {ok, Player}, ExpiresAt}] when ExpiresAt > Now ->
+        [{_, {ok, Player}, ExpiresAt}] when ExpiresAt > Now, is_map(Player) ->
             asobi_telemetry:auth_cache_hit(positive),
             {ok, Player};
         [{_, {error, Reason}, ExpiresAt}] when ExpiresAt > Now ->
@@ -137,6 +149,7 @@ ensure_active(Other) ->
 is_banned(#{banned_at := V}) -> V =/= nil andalso V =/= undefined;
 is_banned(_) -> false.
 
+-doc "Evict one access token. Call it wherever that token is deleted or replaced.".
 -spec invalidate(binary()) -> ok.
 invalidate(Token) when is_binary(Token) ->
     case ets:whereis(?TABLE) of
@@ -153,6 +166,10 @@ invalidate(_) ->
 %% Evict every cached entry for one player, without touching any other
 %% player's session. The revocation primitive for mass-revoke paths
 %% (guest-upgrade, a future ban path) - see the moduledoc's "Revocation SLA".
+-doc """
+Evict every cached token of one player, leaving other players' entries alone.
+Call it right after revoking a player's tokens in the database.
+""".
 -spec revoke_player(binary()) -> ok.
 revoke_player(PlayerId) when is_binary(PlayerId) ->
     case ets:whereis(?TABLE) of
@@ -165,6 +182,10 @@ revoke_player(PlayerId) when is_binary(PlayerId) ->
             ok
     end.
 
+-doc """
+Cache a resolved player for `Token`, keeping only `id` and `banned_at`, for
+`auth_cache_ttl_ms`.
+""".
 -spec put_positive(binary(), map()) -> ok.
 put_positive(Token, Player) when is_binary(Token), is_map(Player) ->
     ExpiresAt = erlang:system_time(millisecond) + ttl_ms(),
@@ -180,11 +201,13 @@ put_positive(Token, Player) when is_binary(Token), is_map(Player) ->
 cacheable(Player) ->
     maps:with([id, banned_at], Player).
 
+-doc "Cache a failed resolution for `Token` for `auth_cache_negative_ttl_ms`.".
 -spec put_negative(binary()) -> ok.
 put_negative(Token) when is_binary(Token) ->
     ExpiresAt = erlang:system_time(millisecond) + negative_ttl_ms(),
     insert(Token, {error, not_found}, ExpiresAt).
 
+-doc "Empty the cache. For maintenance and tests; `revoke_player/1` is the revocation primitive.".
 -spec clear() -> ok.
 clear() ->
     case ets:whereis(?TABLE) of
@@ -222,6 +245,7 @@ bump_epoch() ->
             ok
     end.
 
+-doc "The cache's row count and memory use in words.".
 -spec info() -> #{size := non_neg_integer(), memory_words := non_neg_integer()}.
 info() ->
     #{
@@ -235,6 +259,7 @@ to_count(_) -> 0.
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init([]) -> {ok, map()}.
 init([]) ->
     case ets:whereis(?TABLE) of
@@ -265,14 +290,17 @@ init([]) ->
     schedule_sweep(),
     {ok, #{}}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, ok, map()}.
 handle_call(_Req, _From, State) ->
     {reply, ok, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(sweep, State) ->
     sweep_expired(),

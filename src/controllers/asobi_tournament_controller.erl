@@ -1,7 +1,12 @@
 -module(asobi_tournament_controller).
+-moduledoc "Tournaments over HTTP. See `m:asobi_tournament_server`.".
 
 -export([index/1, show/1, join/1]).
 
+-doc """
+`GET /api/v1/tournaments`: tournaments by start time, optionally filtered by
+`status`. `limit` defaults to 50, at most 200.
+""".
 -spec index(cowboy_req:req()) -> {json, map()}.
 index(#{qs := Qs} = _Req) when is_binary(Qs) ->
     Params = cow_qs:parse_qs(Qs),
@@ -16,6 +21,7 @@ index(#{qs := Qs} = _Req) when is_binary(Qs) ->
     {ok, Tournaments} = asobi_repo:all(Q2),
     {json, #{tournaments => Tournaments}}.
 
+-doc "`GET /api/v1/tournaments/:id`: one tournament.".
 -spec show(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 show(#{bindings := #{~"id" := TournamentId}} = _Req) ->
     case asobi_repo:get(asobi_tournament, TournamentId) of
@@ -23,6 +29,10 @@ show(#{bindings := #{~"id" := TournamentId}} = _Req) ->
         {error, not_found} -> {asobi_error, ~"tournament.not_found"}
     end.
 
+-doc """
+`POST /api/v1/tournaments/:id/join`: enter the caller into a tournament whose
+server is running, up to its `max_entries`.
+""".
 -spec join(cowboy_req:req()) ->
     {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 join(#{bindings := #{~"id" := TournamentId}, auth_data := #{player_id := PlayerId}} = _Req) when

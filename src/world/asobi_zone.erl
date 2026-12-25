@@ -80,6 +80,11 @@ via `asobi_spatial`. Zones are created and reaped lazily as players move.
 
 %% --- Public API ---
 
+-doc """
+Starts a zone. Normally called by the zone manager through
+`asobi_zone_sup:start_zone/2`; `Config` carries the world id, the zone's
+coords, the ticker, the game module and the world's zone settings.
+""".
 -spec start_link(map()) -> gen_server:start_ret().
 start_link(Config) ->
     gen_server:start_link(?MODULE, Config, []).
@@ -88,6 +93,12 @@ start_link(Config) ->
 %% child is `transient`, so a normal stop does not respawn. Used by the zone
 %% manager when reaping idle zones - unlike a supervisor kill, this preserves
 %% the zone's gameplay state.
+-doc """
+Asks the zone to stop because it has been idle. A zone that stops writes a
+final snapshot on the way out. A zone that still has entities, subscribers or a busy script
+declines, unless the world sets `zone_park_on_idle`, in which case only
+subscribers or a busy script keep it running.
+""".
 -spec reap(pid()) -> ok.
 reap(Pid) ->
     gen_server:cast(Pid, reap).
@@ -125,30 +136,50 @@ Only `asobi_world_server` sends this, and only in reply to the cast
 zone_state_loaded(Pid, ZoneState) when is_map(ZoneState) ->
     gen_server:cast(Pid, {zone_state_loaded, ZoneState}).
 
+-doc """
+Runs tick `TickN`: applies queued input and effects, runs the game's zone
+tick, timers and respawns, and broadcasts the changes to subscribers.
+Asynchronous; the zone reports back with `asobi_world_ticker:tick_done/3`.
+""".
 -spec tick(pid(), non_neg_integer()) -> ok.
 tick(Pid, TickN) ->
     gen_server:cast(Pid, {tick, TickN}).
 
+-doc "`player_input/4` without an input sequence number.".
 -spec player_input(pid(), binary(), map()) -> ok.
 player_input(Pid, PlayerId, Input) ->
     player_input(Pid, PlayerId, Input, undefined).
 
+-doc """
+Queues a player's input for the next tick. `Seq` is the client's input
+sequence number, acknowledged back once the input is applied.
+""".
 -spec player_input(pid(), binary(), map(), non_neg_integer() | undefined) -> ok.
 player_input(Pid, PlayerId, Input, Seq) ->
     gen_server:cast(Pid, {input, PlayerId, Input, Seq}).
 
+-doc """
+Adds an entity, or replaces one with the same id. An entity id that is not a
+binary is logged and ignored.
+""".
 -spec add_entity(pid(), binary(), map()) -> ok.
 add_entity(Pid, EntityId, EntityState) ->
     gen_server:cast(Pid, {add_entity, EntityId, EntityState}).
 
+-doc "Removes an entity. Unlike `despawn_entity/2` it never schedules a respawn.".
 -spec remove_entity(pid(), binary()) -> ok.
 remove_entity(Pid, EntityId) ->
     gen_server:cast(Pid, {remove_entity, EntityId}).
 
+-doc """
+Subscribes a player's session to the zone's entity updates. A new subscriber
+gets a keyframe of the zone first; resubscribing the same pid does nothing.
+""".
 -spec subscribe(pid(), {binary(), pid()}) -> ok.
 subscribe(Pid, {PlayerId, PlayerPid}) ->
     gen_server:cast(Pid, {subscribe, PlayerId, PlayerPid}).
 
+-doc "Unsubscribes a player, sending them removals for every entity they could see.".
 -spec unsubscribe(pid(), binary()) -> ok.
 unsubscribe(Pid, PlayerId) ->
     gen_server:cast(Pid, {unsubscribe, PlayerId}).
@@ -169,12 +200,14 @@ not in.
 resync(Pid, PlayerId) ->
     gen_server:cast(Pid, {resync, PlayerId}).
 
+-doc "Every entity in the zone, keyed by entity id.".
 -spec get_entities(pid()) -> map().
 get_entities(Pid) ->
     case gen_server:call(Pid, get_entities) of
         M when is_map(M) -> M
     end.
 
+-doc "The number of subscribed players.".
 -spec get_subscriber_count(pid()) -> non_neg_integer().
 get_subscriber_count(Pid) ->
     case gen_server:call(Pid, get_subscriber_count) of
@@ -207,30 +240,47 @@ sync(Pid) ->
             zone_gone
     end.
 
+-doc "Starts an entity timer (see `asobi_entity_timer:start_timer/2`).".
 -spec start_entity_timer(pid(), map()) -> ok.
 start_entity_timer(Pid, Config) ->
     gen_server:cast(Pid, {start_entity_timer, Config}).
 
+-doc "Cancels an entity timer.".
 -spec cancel_entity_timer(pid(), binary(), binary()) -> ok.
 cancel_entity_timer(Pid, EntityId, TimerId) ->
     gen_server:cast(Pid, {cancel_entity_timer, EntityId, TimerId}).
 
+-doc "`spawn_entity/4` with no overrides.".
 -spec spawn_entity(pid(), binary(), {number(), number()}) -> ok.
 spawn_entity(Pid, TemplateId, Pos) ->
     spawn_entity(Pid, TemplateId, Pos, #{}).
 
+-doc """
+Spawns an entity from a spawn template at `Pos`
+(see `asobi_zone_spawner:spawn_entity/4`). An unknown template is logged.
+Asynchronous.
+""".
 -spec spawn_entity(pid(), binary(), {number(), number()}, map()) -> ok.
 spawn_entity(Pid, TemplateId, Pos, Overrides) ->
     gen_server:cast(Pid, {spawn_entity, TemplateId, Pos, Overrides}).
 
+-doc """
+Spawns several entities, each from `{TemplateId, Pos, Overrides}`.
+Asynchronous.
+""".
 -spec spawn_entities(pid(), [{binary(), {number(), number()}, map()}]) -> ok.
 spawn_entities(Pid, Spawns) ->
     gen_server:cast(Pid, {spawn_entities, Spawns}).
 
+-doc """
+Removes an entity and, if its template has a respawn rule, queues its
+respawn.
+""".
 -spec despawn_entity(pid(), binary()) -> ok.
 despawn_entity(Pid, EntityId) ->
     gen_server:cast(Pid, {despawn_entity, EntityId}).
 
+-doc "The ids and positions of entities within `Radius` of `Center`.".
 -spec query_radius(pid(), {number(), number()}, number()) -> [{binary(), {number(), number()}}].
 query_radius(Pid, Center, Radius) ->
     narrow_id_pos_list(gen_server:call(Pid, {query_radius, Center, Radius})).
@@ -264,6 +314,10 @@ next - the case `guides/world-server.md` documents as impossible today
 apply_effect(Pid, EntityId, Event) when is_binary(EntityId), is_map(Event) ->
     gen_server:cast(Pid, {entity_effect, EntityId, Event}).
 
+-doc """
+The ids and positions of entities inside the rectangle from `TopLeft` to
+`BottomRight`.
+""".
 -spec query_rect(pid(), {number(), number()}, {number(), number()}) ->
     [{binary(), {number(), number()}}].
 query_rect(Pid, TopLeft, BottomRight) ->
@@ -279,6 +333,7 @@ narrow_id_pos_list([{Id, {X, Y}} | Rest]) when
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init(map()) -> {ok, map(), {continue, init_zone_state}}.
 init(Config) ->
     WorldId = maps:get(world_id, Config),
@@ -470,6 +525,7 @@ init(Config) ->
 %% A lazily-created zone with nothing to restore asks the world for its
 %% zone_state first (seed_request/1) and finishes on the answer, so
 %% `init_zone_state` sees the seeded state rather than a blank map.
+-doc false.
 -spec handle_continue(init_zone_state, map()) -> {noreply, map()}.
 handle_continue(init_zone_state, State0) ->
     State = index_restored_entities(maybe_restore_from_snapshot(State0)),
@@ -654,6 +710,7 @@ call_optional(GameMod, Fun, Args, Default) ->
         false -> Default
     end.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call(get_entities, _From, #{entities := Entities} = State) ->
     {reply, Entities, State};
@@ -702,6 +759,7 @@ handle_call(_Request, _From, State) ->
 %% zone asked and has not been answered - a second answer (a duplicated cast, or
 %% one arriving after the deadline already gave up) must not rebuild a zone_state
 %% the game has been mutating since, so it is dropped.
+-doc false.
 handle_cast({zone_state_loaded, ZoneState}, #{zone_seed := TRef} = State) when
     is_map(ZoneState)
 ->
@@ -941,6 +999,7 @@ handle_cast(_Msg, State) ->
 %% and tick: a zone that never ticks is invisible to everyone in it, which is
 %% worse than a zone whose script has to cope with an empty zone_state. Loud,
 %% because a game relying on the seed will now be wrong.
+-doc false.
 handle_info(zone_seed_deadline, #{zone_seed := _, coords := Coords} = State) ->
     ?LOG_WARNING(#{
         event => zone_seed_timeout,
@@ -983,6 +1042,7 @@ handle_info({'EXIT', Pid, Reason}, State) ->
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(normal, #{world_id := WorldId, coords := Coords} = State) ->
     maybe_final_snapshot(State),

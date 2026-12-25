@@ -1,13 +1,14 @@
 -module(asobi_matchmaker_fill).
 -behaviour(asobi_matchmaker_strategy).
 
--doc """
-Fill strategy — groups players in order until match_size is reached.
-No skill matching. First-come-first-served.
+-moduledoc """
+Fill strategy: groups players in queue order until `match_size` is reached.
+No skill matching; first come, first served.
 """.
 
 -export([match/2]).
 
+-doc false.
 -spec match([map()], map()) -> {[[map()]], [map()]}.
 match(Tickets, Config) ->
     Size = maps:get(match_size, Config, 2),

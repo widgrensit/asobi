@@ -58,6 +58,11 @@ so the answer is the shared error object every other route already returns.
 
 -export_type([ctx/0]).
 
+-doc """
+`GET`, `POST`, `PUT` or `DELETE /api/v1/ops/ext/:extension/:action`: dispatch to
+the action an installed extension declares. Answers `not_ready` until the node
+is ready.
+""".
 -spec handle(cowboy_req:req()) ->
     {json, map()}
     | {json, integer(), map(), map()}

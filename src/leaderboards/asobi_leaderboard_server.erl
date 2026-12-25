@@ -1,4 +1,12 @@
 -module(asobi_leaderboard_server).
+-moduledoc """
+One process per leaderboard, holding its scores in ETS and flushing changed ones
+to `m:asobi_leaderboard_entry` every 30 seconds.
+
+Only `submit/3` starts a board, up to `leaderboard_max_boards` (default
+1000); reads of a board with no process answer empty. A starting board loads
+its persisted rows first. Scores rank descending, ties broken by player id.
+""".
 -behaviour(gen_server).
 
 -include_lib("kernel/include/logger.hrl").
@@ -9,6 +17,7 @@
 -define(PG_SCOPE, nova_scope).
 -define(DEFAULT_MAX_BOARDS, 1000).
 
+-doc "Start the process for `BoardId`. Called by `m:asobi_leaderboard_sup`.".
 -spec start_link(binary()) -> gen_server:start_ret().
 start_link(BoardId) ->
     gen_server:start_link(?MODULE, BoardId, []).
@@ -17,6 +26,10 @@ start_link(BoardId) ->
 %% return empty results when the board doesn't exist yet — that prevents
 %% an attacker from filling the supervisor with thousands of boards just
 %% by reading random ids.
+-doc """
+Set a player's score on a board, starting the board if needed. Answers `{error,
+capacity_reached}` when no more boards may start.
+""".
 -spec submit(binary(), binary(), integer()) -> ok | {error, capacity_reached}.
 submit(BoardId, PlayerId, Score) ->
     case ensure_started(BoardId) of
@@ -29,6 +42,7 @@ submit(BoardId, PlayerId, Score) ->
             Err
     end.
 
+-doc "The top `N` entries of a board as `{PlayerId, Score, Rank}`.".
 -spec top(binary(), pos_integer()) -> [{binary(), number(), pos_integer()}].
 top(BoardId, N) ->
     case whereis_board_optional(BoardId) of
@@ -41,6 +55,7 @@ top(BoardId, N) ->
             []
     end.
 
+-doc "A player's 1-based rank on a board.".
 -spec rank(binary(), binary()) -> {ok, pos_integer()} | {error, not_found}.
 rank(BoardId, PlayerId) ->
     case whereis_board_optional(BoardId) of
@@ -53,6 +68,10 @@ rank(BoardId, PlayerId) ->
             {error, not_found}
     end.
 
+-doc """
+The window of up to `N` entries either side of a player, with the player in it,
+as `{PlayerId, Score, Rank}`.
+""".
 -spec around(binary(), binary(), pos_integer()) -> [{binary(), number(), pos_integer()}].
 around(BoardId, PlayerId, N) ->
     case whereis_board_optional(BoardId) of
@@ -70,6 +89,10 @@ around(BoardId, PlayerId, N) ->
 %% stops being live when the node restarts. Enumerating the pg groups is the
 %% only mapping from board id to process that costs no message - the
 %% supervisor is simple_one_for_one, so its children carry no id.
+-doc """
+The ids of the boards that currently have a process, which is not the same set
+as the boards with persisted scores.
+""".
 -spec live_boards() -> [binary()].
 live_boards() ->
     try pg:which_groups(?PG_SCOPE) of
@@ -96,6 +119,10 @@ live_boards() ->
 %% so a board that is slow, wedged or dying must not be able to fail an erasure
 %% that has happened. A board that starts later hydrates from a table the rows
 %% are already gone from.
+-doc """
+Drop a player from every live board, including any score not yet flushed. Used
+after a player is erased.
+""".
 -spec evict_player(binary()) -> ok.
 evict_player(PlayerId) ->
     _ = [
@@ -143,6 +170,7 @@ whereis_board_optional(BoardId) ->
 %% ETS is the source of truth for reads, so a board that starts empty
 %% serves an empty leaderboard even though the rows are still in
 %% Postgres. Load them back before the process becomes reachable.
+-doc false.
 -spec init(binary()) -> {ok, map()}.
 init(BoardId) ->
     pg:join(?PG_SCOPE, {?MODULE, BoardId}, self()),
@@ -157,6 +185,7 @@ init(BoardId) ->
         dirty => #{}
     }}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({top, N}, _From, #{table := Table} = State) ->
     Entries = take_top(Table, N),
@@ -182,6 +211,7 @@ handle_call({around, PlayerId, N}, _From, #{table := Table, player_index := Idx}
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast(
     {submit, PlayerId, Score}, #{table := Table, player_index := Idx, dirty := Dirty} = State
@@ -220,6 +250,7 @@ handle_cast({evict, PlayerId}, #{table := Table, player_index := Idx, dirty := D
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(persist, #{dirty := Dirty} = State) when map_size(Dirty) > 0 ->
     Pending = flush_to_db(State),
@@ -234,6 +265,7 @@ handle_info(_Info, State) ->
 %% Best effort: terminate runs inside the supervisor's 5s shutdown
 %% budget, so a slow or unreachable database costs a brutal kill and the
 %% pending scores, not a hung shutdown.
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, #{dirty := Dirty} = State) when map_size(Dirty) > 0 ->
     _ = flush_to_db(State),

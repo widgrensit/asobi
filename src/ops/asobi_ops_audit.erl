@@ -68,13 +68,17 @@ to hide one by exploding.
 
 -export([mutation/4, record/4, record_strict/4]).
 
+-doc "The id of one thing a mutation acted on, such as a player id.".
 -type subject() :: binary().
+-doc "A subject the mutation failed on, with its reason.".
 -type failure() :: {subject(), term()}.
+-doc "What a mutation returned, as the moduledoc's outcome contract describes.".
 -type outcome() ::
     {ok, [subject()], [failure()]}
     | {error, term()}
     | asobi_rpc:reply()
     | {raised, atom(), term(), erlang:stacktrace()}.
+-doc "The kind and id of what a mutation targets, or `undefined` for none.".
 -type target() :: {binary(), subject() | undefined} | undefined.
 
 -export_type([subject/0, failure/0, outcome/0, target/0]).
@@ -101,7 +105,8 @@ mutation(Actor, Action, Target, Fun) ->
     catch
         Class:Reason:Stack ->
             record(Actor, Action, Target, {error, {Class, Reason}}),
-            erlang:raise(Class, Reason, Stack)
+            badarg = erlang:raise(Class, Reason, Stack),
+            error(badarg)
     end.
 
 -doc """

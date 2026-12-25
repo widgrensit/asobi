@@ -26,6 +26,10 @@ the player after it returns keys on `player_id` through presence (the
 
 -export([call/1]).
 
+-doc """
+`POST /api/v1/rpc/:method`: dispatch one extension RPC call and answer with its
+`rpc.ok` or `rpc.error` envelope.
+""".
 -spec call(cowboy_req:req()) -> {json, pos_integer(), map(), map()}.
 call(#{bindings := #{~"method" := Method}, auth_data := #{player_id := PlayerId}} = Req) when
     is_binary(PlayerId)

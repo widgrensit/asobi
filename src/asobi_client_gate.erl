@@ -19,6 +19,10 @@ the public request path to an external SaaS.
 Wired via `application:set_env(asobi, client_gate, Module)`; unset is a no-op.
 """.
 
+-doc """
+What a gate sees of the request: the client IP, the request headers, the path
+and a challenge token. Never the request body.
+""".
 -type context() :: #{
     ip := binary(),
     headers := #{binary() => iodata()},

@@ -19,6 +19,7 @@ limiter group names are disjoint (`log`/`log_global` here, `auth`/`api`/... in
 
 -export([get_env/1, get_env/2]).
 
+-doc "Looks `Key` up under the `asobi_lua` application first, then under `asobi`.".
 -spec get_env(atom()) -> undefined | {ok, term()}.
 get_env(Key) ->
     case application:get_env(asobi_lua, Key) of
@@ -26,6 +27,10 @@ get_env(Key) ->
         {ok, _} = Found -> Found
     end.
 
+-doc """
+Like `get_env/1`, returning `Default` when the key is set under neither
+application.
+""".
 -spec get_env(atom(), term()) -> term().
 get_env(Key, Default) ->
     case get_env(Key) of

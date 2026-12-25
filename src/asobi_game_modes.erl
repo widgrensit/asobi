@@ -21,6 +21,10 @@ depends on no bridge module.
 
 -export_type([game_mode_kind/0]).
 
+-doc """
+A kind of Lua-scripted mode, each served by a provider module registered with
+`register_game_mode/2`.
+""".
 -type game_mode_kind() :: lua_world | lua_match | lua_match_shared.
 
 %% persistent_term, not an ETS table owned by a supervised process: the table is
@@ -56,6 +60,13 @@ unregister_game_mode(Kind) when ?IS_KIND(Kind) ->
     _ = persistent_term:erase(?PROVIDER(Kind)),
     ok.
 
+-doc """
+The config of the named mode from the composed registry in
+`asobi_game_config:modes/0`.
+
+A mode given as a bare module becomes `#{module => Mod}`; an unknown mode is
+`#{}`.
+""".
 -spec mode_config(binary()) -> map().
 mode_config(Mode) ->
     Modes = asobi_game_config:modes(),

@@ -1,4 +1,9 @@
 -module(asobi_player).
+-moduledoc """
+The `players` table: one row per account, whatever the sign-in method.
+
+`password` is virtual; only its hash is stored, in `hashed_password`.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -6,9 +11,11 @@
 -export([table/0, fields/0, associations/0, indexes/0, generate_id/0]).
 -export([registration_changeset/2, update_changeset/2, password_changeset/2]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"players".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -24,9 +31,11 @@ fields() ->
         #kura_field{name = updated_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -36,6 +45,7 @@ associations() ->
         #kura_assoc{name = wallets, type = has_many, schema = asobi_wallet, foreign_key = player_id}
     ].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [
@@ -47,6 +57,13 @@ indexes() ->
 %% honour a {deny, _} - the registration-mode gate (open|oauth_only|closed) is
 %% enforced at the create call sites, not in the schema, so a direct
 %% insert here would bypass a `closed`/`oauth_only` deployment.
+-doc """
+Changeset for a new account: casts `username`, `display_name`, `avatar_url`,
+`metadata` and `password`, validates them and hashes the password when valid.
+
+The registration mode is not checked here: a caller minting a player on a
+public path must consult `asobi_registration:check/1` first.
+""".
 -spec registration_changeset(map(), map()) -> #kura_changeset{}.
 registration_changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [
@@ -69,6 +86,7 @@ registration_changeset(Data, Params) ->
 maybe_hash_password(#kura_changeset{valid = true} = CS) -> hash_password(CS);
 maybe_hash_password(CS) -> CS.
 
+-doc "Changeset that sets a new `password` (8 to 128 bytes) and hashes it when valid.".
 -spec password_changeset(map(), map()) -> #kura_changeset{}.
 password_changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [password]),
@@ -86,6 +104,10 @@ hash_password(CS) ->
             kura_changeset:put_change(CS, hashed_password, Hashed)
     end.
 
+-doc """
+Changeset for a player's own profile edits: `display_name` (at most 64),
+`avatar_url` and a size-capped `metadata`.
+""".
 -spec update_changeset(map(), map()) -> #kura_changeset{}.
 update_changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [display_name, avatar_url, metadata]),

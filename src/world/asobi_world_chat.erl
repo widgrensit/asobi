@@ -1,24 +1,28 @@
 -module(asobi_world_chat).
 
-%% Manages chat channel lifecycle for world instances.
-%%
-%% Chat channels are configured per game mode:
-%%
-%% ```erlang
-%% {game_modes, #{
-%%     ~"galaxy" => #{
-%%         type => world,
-%%         chat => #{
-%%             global => [~"general"], %% game-wide, spans every world (#299)
-%%             world => true,          %% one channel for all players in the world
-%%             zone => true,           %% auto-join/leave as players move between zones
-%%             proximity => 2          %% chat with players within N zones (uses interest radius)
-%%         }
-%%     }
-%% }}
-%% ```
-%%
-%% Federation chat is handled separately by the social system.
+-moduledoc """
+Chat channel membership for world instances. The world server calls this
+module as players join, leave and change zone, and it joins or leaves their
+sessions to the channels the game mode's `chat` config enables:
+
+```erlang
+{game_modes, #{
+    ~"galaxy" => #{
+        type => world,
+        chat => #{
+            global => [~"general"],
+            world => true,
+            zone => true,
+            proximity => 2
+        }
+    }
+}}
+```
+
+`global` names game-wide channels that span every world, `world` is one
+channel per world, `zone` follows the player's zone, and `proximity` joins
+the channels of every zone within that many zones of the player's.
+""".
 
 -include_lib("kernel/include/logger.hrl").
 
@@ -28,6 +32,7 @@
 
 -define(MAX_GLOBAL_NAME_BYTES, 64).
 
+-doc "Builds the chat state for a world from its world id and mode config.".
 -spec init(binary(), map()) -> map().
 init(WorldId, Config) ->
     ChatConfig = maps:get(chat, Config, #{}),
@@ -36,6 +41,10 @@ init(WorldId, Config) ->
         chat_config => ChatConfig
     }.
 
+-doc """
+Joins a player's session to the world, global, zone and proximity channels
+the config enables. Does nothing if the player has no live session.
+""".
 -spec player_joined(binary(), {integer(), integer()}, map()) -> ok.
 player_joined(PlayerId, ZoneCoords, #{world_id := WorldId, chat_config := ChatConfig}) ->
     case find_player_pid(PlayerId) of
@@ -57,6 +66,10 @@ player_joined(PlayerId, ZoneCoords, #{world_id := WorldId, chat_config := ChatCo
             ok
     end.
 
+-doc """
+Removes a player's session from the channels `player_joined/3` joined. Does
+nothing if the player has no live session.
+""".
 -spec player_left(binary(), {integer(), integer()}, map()) -> ok.
 player_left(PlayerId, ZoneCoords, #{world_id := WorldId, chat_config := ChatConfig}) ->
     case find_player_pid(PlayerId) of
@@ -78,6 +91,10 @@ player_left(PlayerId, ZoneCoords, #{world_id := WorldId, chat_config := ChatConf
             ok
     end.
 
+-doc """
+Moves a player's session from the old zone's zone and proximity channels to
+the new zone's. Does nothing if the player has no live session.
+""".
 -spec player_zone_changed(
     binary(), {integer(), integer()}, {integer(), integer()}, non_neg_integer(), map()
 ) -> ok.
@@ -131,6 +148,10 @@ player_zone_changed(
 
 %% --- Channel ID generation ---
 
+-doc """
+The channel id of a world's `world` channel, or of the `zone` or `proximity`
+channel of the zone at `{X, Y}`.
+""".
 -spec channel_id(binary(), atom(), term()) -> binary().
 channel_id(WorldId, world, _) ->
     iolist_to_binary([~"world:", WorldId]);
@@ -144,14 +165,6 @@ channel_id(WorldId, proximity, {X, Y}) when is_integer(X), is_integer(Y) ->
 global_channel_id(Name) when is_binary(Name) ->
     <<"global:", Name/binary>>.
 
--doc """
-The game-wide channel names a chat config declares, deduplicated.
-
-Shared with `asobi_game_modes:global_chat_channels/0`, which the chat ACL
-consults, so a name is auto-joined here exactly when it is authorised there.
-Malformed names are dropped loudly rather than silently minting a channel
-nothing can join.
-""".
 %% Explicit recursion: see docs/eqwalizer-idioms.md.
 -spec join_globals([binary()], pid()) -> ok.
 join_globals([], _PlayerPid) ->
@@ -172,6 +185,14 @@ leave_globals([Name | Rest], PlayerPid) ->
 -spec usort_binaries([binary()]) -> [binary()].
 usort_binaries(Names) -> [N || N <- lists:usort(Names), is_binary(N)].
 
+-doc """
+The game-wide channel names a chat config declares, deduplicated.
+
+Shared with `asobi_game_modes:global_chat_channels/0`, which the chat ACL
+consults, so a name is auto-joined here exactly when it is authorised there.
+Malformed names are dropped loudly rather than silently minting a channel
+nothing can join.
+""".
 -spec global_channels(term()) -> [binary()].
 global_channels(#{global := Names}) when is_list(Names) ->
     %% valid_global_name/1 FIRST: it is what logs a malformed name, and this

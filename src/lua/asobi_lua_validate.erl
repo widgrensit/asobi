@@ -25,6 +25,10 @@ sequentially and the script exits on the first failure.
 
 -export([validate/1, cli/1]).
 
+-doc """
+Loads the Lua script at `Path` through the sandboxed loader and returns `ok`, or
+the loader's error.
+""".
 -spec validate(file:filename_all()) -> ok | {error, term()}.
 validate(Path) ->
     case asobi_lua_loader:new(Path) of
@@ -32,6 +36,11 @@ validate(Path) ->
         {error, _} = Err -> Err
     end.
 
+-doc """
+Validates each path in turn, printing `ok` or `fail` per file, and halts the VM:
+0 if every script loads, 1 on the first failure, 2 with no paths. Never call it
+on a live node.
+""".
 -spec cli([string() | binary()]) -> no_return().
 cli([]) ->
     io:format(standard_error, "usage: asobi_lua_validate:cli([\"file.lua\", ...]).~n", []),

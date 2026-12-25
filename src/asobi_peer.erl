@@ -18,6 +18,13 @@ configured, behavior is identical to reading the socket peer directly.
 
 -export([client_ip/1]).
 
+-doc """
+The client IP of a request, as a binary, for use as a rate-limit key.
+
+Returns the socket peer unless the peer is within `trusted_proxies`, in which
+case it returns the right-most `X-Forwarded-For` entry that is not itself a
+trusted proxy. Returns `~"unknown"` if the peer cannot be read.
+""".
 -spec client_ip(cowboy_req:req() | map()) -> binary().
 client_ip(Req) ->
     Peer = peer_ip(Req),

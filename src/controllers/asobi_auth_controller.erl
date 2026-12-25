@@ -1,9 +1,16 @@
 -module(asobi_auth_controller).
+-moduledoc """
+Username and password accounts: registration, login, token refresh and logout.
+
+Mounted under `/api/v1/auth` with no bearer check; each action returns the
+shared error object (`m:asobi_error`) on failure.
+""".
 
 -export([register/1, login/1, refresh/1, logout/1]).
 
 -include_lib("kura/include/kura.hrl").
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, map()}
     | {json, integer(), map(), map()}
@@ -14,6 +21,11 @@
 %% The 409 contract keys off it; pin it here so the coupling is visible.
 -define(UNIQUE_MSG, ~"has already been taken").
 
+-doc """
+`POST /api/v1/auth/register`: create a player from `username`, `password` and an
+optional `display_name`, then issue tokens. A taken username answers
+`auth.username_taken`.
+""".
 -spec register(cowboy_req:req()) -> response().
 register(
     #{json := #{~"username" := Username, ~"password" := Password} = Params} = _Req
@@ -59,6 +71,10 @@ registration_error(#{username := Msgs} = Fields) when is_list(Msgs) ->
 registration_error(Fields) ->
     asobi_auth_error:validation_failed(Fields).
 
+-doc """
+`POST /api/v1/auth/login`: exchange `username` and `password` for an access and
+refresh token.
+""".
 -spec login(cowboy_req:req()) -> response().
 login(#{json := #{~"username" := Username, ~"password" := Password}} = _Req) when
     is_binary(Username), is_binary(Password)
@@ -72,6 +88,10 @@ login(#{json := #{~"username" := Username, ~"password" := Password}} = _Req) whe
 login(_Req) ->
     {asobi_error, ~"missing_field"}.
 
+-doc """
+`POST /api/v1/auth/refresh`: exchange a `refresh_token` for a new access and
+refresh token pair.
+""".
 -spec refresh(cowboy_req:req()) -> response().
 refresh(#{json := #{~"refresh_token" := RefreshToken}} = _Req) when is_binary(RefreshToken) ->
     case nova_auth_refresh:refresh(asobi_auth, RefreshToken) of
@@ -83,6 +103,10 @@ refresh(#{json := #{~"refresh_token" := RefreshToken}} = _Req) when is_binary(Re
 refresh(_Req) ->
     {asobi_error, ~"missing_field"}.
 
+-doc """
+`POST /api/v1/auth/logout`: revoke the presented access token and, when the body
+carries a `refresh_token`, its whole refresh family. Always answers 200.
+""".
 -spec logout(cowboy_req:req()) -> {json, integer(), map(), map()}.
 logout(#{json := #{~"refresh_token" := RefreshToken}} = Req) when is_binary(RefreshToken) ->
     ok = nova_auth_refresh:revoke_family(asobi_auth, RefreshToken),

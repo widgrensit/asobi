@@ -72,6 +72,10 @@ rather than by two that can disagree.
     core_workers/0
 ]).
 
+-doc """
+A namespace kind an extension can claim: tables, RPC prefixes, Lua namespaces,
+job queues or HTTP paths.
+""".
 -type kind() :: tables | rpc | lua | queues | http.
 -export_type([kind/0]).
 

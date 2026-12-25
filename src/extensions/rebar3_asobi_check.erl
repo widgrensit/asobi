@@ -45,6 +45,7 @@ version in `project_plugins`. Pin it to the same tag as the dependency.
 %% as a beam before it can be called.
 -define(DEPS, [{default, compile}]).
 
+-doc false.
 -spec init(term()) -> {ok, term()}.
 init(State) ->
     Provider = providers:create([
@@ -66,6 +67,7 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 -spec do(term()) -> {ok, term()} | {error, string()}.
 do(State) ->
     ok = load_apps(rebar_state:project_apps(State) ++ rebar_state:all_deps(State)),
@@ -82,6 +84,7 @@ do(State) ->
             {error, format_error(invalid_extension_set)}
     end.
 
+-doc false.
 -spec format_error(term()) -> string().
 format_error(invalid_extension_set) ->
     "the installed extension set is not valid - see the report above; this "

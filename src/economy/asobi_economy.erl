@@ -1,4 +1,11 @@
 -module(asobi_economy).
+-moduledoc """
+Virtual currency: wallets, grants, debits and store purchases. See the economy
+guide.
+
+Every balance change takes a Postgres advisory lock on the wallet inside its
+transaction and writes an `m:asobi_transaction` row next to the new balance.
+""".
 
 -export([
     get_or_create_wallet/2,
@@ -13,6 +20,7 @@
 -export([grant_inner/4, debit_inner/4]).
 -endif.
 
+-doc "The player's wallet in `Currency`, created with a zero balance if it does not exist yet.".
 -spec get_or_create_wallet(binary(), binary()) -> {ok, map()} | {error, term()}.
 get_or_create_wallet(PlayerId, Currency) ->
     Q = kura_query:where(
@@ -48,6 +56,12 @@ get_or_create_wallet(PlayerId, Currency) ->
             Err
     end.
 
+-doc """
+Credit `Amount` of `Currency` to a player and answer with the updated wallet.
+
+`Opts` may carry `reason` (default `admin_grant`), `reference_type`,
+`reference_id` and a size-capped `metadata` for the transaction row.
+""".
 -spec grant(binary(), binary(), pos_integer(), map()) -> {ok, map()} | {error, term()}.
 grant(PlayerId, Currency, Amount, Opts) when
     is_integer(Amount), Amount > 0, is_binary(PlayerId), is_binary(Currency)
@@ -69,6 +83,13 @@ grant(PlayerId, Currency, Amount, Opts) when
         _ -> {error, transaction_failed}
     end.
 
+-doc """
+Debit `Amount` of `Currency` from a player and answer with the updated wallet,
+or `{error, insufficient_funds}`.
+
+`Opts` takes the same keys as `grant/4`, with `reason` defaulting to
+`purchase`.
+""".
 -spec debit(binary(), binary(), pos_integer(), map()) -> {ok, map()} | {error, term()}.
 debit(PlayerId, Currency, Amount, Opts) when
     is_integer(Amount), Amount > 0, is_binary(PlayerId), is_binary(Currency)
@@ -94,6 +115,11 @@ debit(PlayerId, Currency, Amount, Opts) when
 %% lock once, then debit + grant the item inline. F-22 (nested
 %% transactions) is closed as a side-effect — `debit_inner/4` doesn't
 %% open its own transaction.
+-doc """
+Buy a store listing: debit its price and grant one of its item in a single
+transaction. Answers with the new `m:asobi_player_item` row, `{error,
+insufficient_funds}` or `{error, listing_inactive}`.
+""".
 -spec purchase(binary(), binary()) -> {ok, map()} | {error, term()}.
 purchase(PlayerId, ListingId) when is_binary(PlayerId), is_binary(ListingId) ->
     case asobi_repo:get(asobi_store_listing, ListingId) of
@@ -246,11 +272,16 @@ debit_inner_checked(PlayerId, Currency, Amount, Opts, Metadata) ->
             {ok, UpdatedWallet}
     end.
 
+-doc "Every wallet the player holds.".
 -spec get_wallets(binary()) -> {ok, [map()]} | {error, term()}.
 get_wallets(PlayerId) ->
     Q = kura_query:where(kura_query:from(asobi_wallet), {player_id, PlayerId}),
     asobi_repo:all(Q).
 
+-doc """
+The transactions on the player's `Currency` wallet, newest first. `Opts` may set
+`limit` (default 50).
+""".
 -spec get_history(binary(), binary(), map()) -> {ok, [map()]} | {error, term()}.
 get_history(PlayerId, Currency, Opts) ->
     case get_or_create_wallet(PlayerId, Currency) of

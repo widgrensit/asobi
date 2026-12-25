@@ -35,6 +35,11 @@ sortable() -> ?SORTABLE.
     {~"q", [username, display_name], ilike}
 ]).
 
+-doc """
+The players query for `Params`: sorted (default newest first), searched with `q`
+over username and display name, and narrowed by `guest`, or the rejected
+parameter.
+""".
 -spec query(asobi_ops_params:params()) ->
     {ok, #kura_query{}}
     | {error, {unknown_sort, binary()} | {unknown_order, binary()} | {invalid_filter, binary()}}.

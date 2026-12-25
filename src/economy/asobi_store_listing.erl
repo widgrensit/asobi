@@ -1,4 +1,5 @@
 -module(asobi_store_listing).
+-moduledoc "The `store_listings` table: an item definition offered for a price in one currency.".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -6,9 +7,11 @@
 -export([table/0, fields/0, associations/0, generate_id/0]).
 -export([changeset/2]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"store_listings".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -22,9 +25,11 @@ fields() ->
         #kura_field{name = metadata, type = jsonb, default = #{}}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -33,6 +38,7 @@ associations() ->
         }
     ].
 
+-doc "Changeset for a listing. Requires `item_def_id`, `currency` and `price`.".
 -spec changeset(map(), map()) -> #kura_changeset{}.
 changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [

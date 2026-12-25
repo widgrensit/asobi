@@ -1,4 +1,14 @@
 -module(asobi_client_gate_plugin).
+-moduledoc """
+Pre-request plugin that runs the configured `m:asobi_client_gate` module
+(`client_gate`, a CAPTCHA or similar) on the anonymous account-creating routes:
+`/api/v1/auth/register`, `/oauth` and `/guest`.
+
+A denial answers 403 `client_gate_denied`. The gate call is bounded by
+`client_gate_timeout` (default 5000 ms), and a gate that crashes, times out or
+returns garbage denies unless `client_gate_on_error` is `skip`. It runs right
+after the rate limiter, so a flood is shed before it reaches the gate's vendor.
+""".
 -behaviour(nova_plugin).
 
 -include_lib("kernel/include/logger.hrl").
@@ -15,6 +25,7 @@
 %% register flood from turning an operator's CAPTCHA vendor into a DoS
 %% amplifier. Self-selects the anonymous auth-create paths the same way
 %% asobi_rate_limit_plugin:select_limiter/1 does.
+-doc false.
 -spec pre_request(cowboy_req:req(), map(), map(), term()) ->
     {ok, cowboy_req:req(), term()} | {break, cowboy_req:req(), term()}.
 pre_request(Req, _Env, _Options, State) ->
@@ -36,10 +47,12 @@ pre_request(Req, _Env, _Options, State) ->
             {break, Req1, State}
     end.
 
+-doc false.
 -spec post_request(cowboy_req:req(), map(), map(), term()) -> {ok, cowboy_req:req(), term()}.
 post_request(Req, _Env, _Options, State) ->
     {ok, Req, State}.
 
+-doc false.
 -spec plugin_info() -> map().
 plugin_info() ->
     #{

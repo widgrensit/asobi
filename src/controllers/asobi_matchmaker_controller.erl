@@ -1,7 +1,12 @@
 -module(asobi_matchmaker_controller).
+-moduledoc "Matchmaker tickets over HTTP. See the matchmaking guide and `m:asobi_matchmaker`.".
 
 -export([add/1, remove/1, status/1]).
 
+-doc """
+`POST /api/v1/matchmaker`: queue the caller for `mode` (default `default`) with
+optional `properties`, answering with a pending ticket.
+""".
 -spec add(cowboy_req:req()) ->
     {json, integer(), map(), map()} | {asobi_error, asobi_error:code()}.
 add(#{json := Params, auth_data := #{player_id := PlayerId}} = _Req) when
@@ -26,6 +31,7 @@ add(#{json := Params, auth_data := #{player_id := PlayerId}} = _Req) when
             end
     end.
 
+-doc "`DELETE /api/v1/matchmaker/:ticket_id`: cancel one of the caller's tickets.".
 -spec remove(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 remove(
     #{bindings := #{~"ticket_id" := TicketId}, auth_data := #{player_id := PlayerId}} = _Req
@@ -36,6 +42,7 @@ remove(
         {error, not_found} -> {asobi_error, ~"matchmaker.ticket_not_found"}
     end.
 
+-doc "`GET /api/v1/matchmaker/:ticket_id`: the state of one of the caller's tickets.".
 -spec status(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 status(
     #{bindings := #{~"ticket_id" := TicketId}, auth_data := #{player_id := PlayerId}} = _Req

@@ -1,4 +1,11 @@
 -module(asobi_lua_sup).
+-moduledoc """
+Supervisor for the Lua runtime's node-wide processes: the `game.log` rate
+limiters, the bot supervisor and spawner, and the config watcher.
+
+It also owns `register_game_modes/0`, which maps the Lua game-mode kinds to
+their bridge modules.
+""".
 -behaviour(supervisor).
 
 -include_lib("kernel/include/logger.hrl").
@@ -30,10 +37,12 @@ register_game_modes() ->
     ok = asobi_game_modes:register_game_mode(lua_match_shared, asobi_lua_match_shared),
     ok = asobi_game_modes:register_game_mode(lua_world, asobi_lua_world).
 
+-doc "Starts the supervisor, registered locally as `asobi_lua_sup`.".
 -spec start_link() -> supervisor:startlink_ret().
 start_link() ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
+-doc false.
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
     SupFlags = #{

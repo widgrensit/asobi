@@ -1,4 +1,8 @@
 -module(asobi_group).
+-moduledoc """
+The `groups` table: a named group of players with a member cap and an open or
+closed join policy.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
@@ -6,9 +10,11 @@
 -export([table/0, fields/0, associations/0, generate_id/0]).
 -export([changeset/2]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"groups".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -27,9 +33,11 @@ fields() ->
         #kura_field{name = updated_at, type = utc_datetime, nullable = false}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -41,6 +49,10 @@ associations() ->
         }
     ].
 
+-doc """
+Changeset for a group. Requires `name` (2 to 64) and `creator_id`, caps
+`description` at 1024 and bounds the size of `metadata`.
+""".
 -spec changeset(map(), map()) -> #kura_changeset{}.
 changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [

@@ -1,7 +1,12 @@
 -module(asobi_iap_controller).
+-moduledoc """
+In-app purchase receipt verification for Apple and Google. See the IAP guide and
+`m:asobi_iap`.
+""".
 
 -export([verify_apple/1, verify_google/1]).
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, integer(), map(), map()}
     | {asobi_error, asobi_error:code()}
@@ -9,6 +14,10 @@
 
 %% POST /api/v1/iap/apple
 %% Body: {"signed_transaction": "<JWS string>"}
+-doc """
+`POST /api/v1/iap/apple`: verify an App Store `signed_transaction` (JWS) and
+record the purchase for the caller.
+""".
 -spec verify_apple(cowboy_req:req()) -> response().
 verify_apple(
     #{json := #{~"signed_transaction" := SignedTxn}, auth_data := #{player_id := PlayerId}} = _Req
@@ -24,6 +33,10 @@ verify_apple(_Req) ->
 
 %% POST /api/v1/iap/google
 %% Body: {"product_id": "...", "purchase_token": "..."}
+-doc """
+`POST /api/v1/iap/google`: verify a Google Play `product_id` and
+`purchase_token` and record the purchase for the caller.
+""".
 -spec verify_google(cowboy_req:req()) -> response().
 verify_google(#{json := Params, auth_data := #{player_id := PlayerId}} = _Req) when
     is_map(Params), is_binary(PlayerId)

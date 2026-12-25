@@ -70,6 +70,12 @@ of hot reloads.
 -define(PHASE_TIMEOUT, 200).
 -define(ZONE_LIFECYCLE_TIMEOUT, 200).
 
+-doc """
+The `asobi_world` init callback. Loads `lua_script` from `Config` with the
+`game.*` API installed, then calls the script's `init(config)` with
+`game_config` and keeps the table it returns as the game state. Raises if the
+script is missing, fails to load, or `init` fails or returns nothing.
+""".
 -spec init(map()) -> {ok, map()}.
 init(Config) ->
     ScriptPath =
@@ -126,6 +132,7 @@ init(Config) ->
             erlang:error({lua_load_failed, ScriptPath, Reason})
     end.
 
+-doc false.
 -spec join(binary(), map()) -> {ok, map()} | {error, term()}.
 join(PlayerId, State) ->
     join(PlayerId, #{}, State).
@@ -149,6 +156,7 @@ join(PlayerId, Ctx, #{lua_state := LuaSt, game_state := GS} = State) when is_map
             {error, Reason}
     end.
 
+-doc false.
 -spec leave(binary(), map()) -> {ok, map()}.
 leave(PlayerId, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(leave, [PlayerId, GS], LuaSt, ?LEAVE_TIMEOUT) of
@@ -159,6 +167,7 @@ leave(PlayerId, #{lua_state := LuaSt, game_state := GS} = State) ->
             {ok, State}
     end.
 
+-doc false.
 -spec spawn_position(binary(), map()) -> {ok, {number(), number()}}.
 spawn_position(PlayerId, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(spawn_position, [PlayerId, GS], LuaSt, ?SPAWN_POS_TIMEOUT) of
@@ -207,6 +216,7 @@ spawn_position(PlayerId, #{lua_state := LuaSt, game_state := GS} = State) ->
 %% exactly the write/read split here.
 -define(TEMPLATES_KEY, known).
 
+-doc false.
 -spec zone_tick(map(), term()) ->
     {map(), term()} | {map(), term(), boolean()} | {map(), term(), boolean(), map()}.
 zone_tick(Entities, ZoneState0) when is_map(ZoneState0) ->
@@ -725,6 +735,7 @@ batch_result([Ents | Rest], ZoneState) ->
             end
     end.
 
+-doc false.
 -spec post_tick(non_neg_integer(), map()) ->
     {ok, map()} | {vote, map(), map()} | {finished, map(), map()}.
 post_tick(TickN, State0) ->
@@ -751,6 +762,7 @@ post_tick(TickN, State0) ->
             {ok, State}
     end.
 
+-doc false.
 -spec generate_world(integer(), map()) -> {ok, map()}.
 generate_world(Seed, #{lua_state := LuaSt} = State) ->
     %% generate_world is optional (see moduledoc) - asobi_lua_loader:call/4
@@ -786,6 +798,7 @@ generate_world(Seed, Config) when is_map(Config) ->
         {error, _} -> {ok, #{}}
     end.
 
+-doc false.
 -spec get_state(binary(), map()) -> map().
 get_state(PlayerId, #{lua_state := LuaSt, game_state := GS}) ->
     case asobi_lua_loader:call(get_state, [PlayerId, GS], LuaSt, ?GET_STATE_TIMEOUT) of
@@ -797,6 +810,7 @@ get_state(PlayerId, #{lua_state := LuaSt, game_state := GS}) ->
 
 %% --- Phase callbacks ---
 
+-doc false.
 -spec phases(map()) -> [map()].
 phases(#{lua_state := LuaSt} = State) ->
     %% Optional callback - see generate_world/2's is_defined comment above.
@@ -825,6 +839,7 @@ phases(Config) when is_map(Config) ->
 phases(_) ->
     [].
 
+-doc false.
 -spec on_phase_started(binary(), map()) -> {ok, map()}.
 on_phase_started(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(on_phase_started, [PhaseName, GS], LuaSt, ?PHASE_TIMEOUT) of
@@ -834,6 +849,7 @@ on_phase_started(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
             {ok, State}
     end.
 
+-doc false.
 -spec on_phase_ended(binary(), map()) -> {ok, map()}.
 on_phase_ended(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(on_phase_ended, [PhaseName, GS], LuaSt, ?PHASE_TIMEOUT) of
@@ -845,6 +861,7 @@ on_phase_ended(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
 
 %% --- Spawn templates ---
 
+-doc false.
 -spec spawn_templates(map()) -> #{binary() => asobi_zone_spawner:spawn_template()}.
 spawn_templates(#{lua_state := LuaSt} = State) ->
     %% Optional callback - see generate_world/2's is_defined comment above.
@@ -886,6 +903,7 @@ spawn_templates(_) ->
 %% existing templates alone. Requires lua_state directly (rather than falling
 %% through to spawn_templates/1's raw-config clause) so a state that somehow
 %% lost its lua_state can't trigger an expensive throwaway-VM boot every tick.
+-doc false.
 -spec spawn_templates_hint(map()) ->
     unchanged | {changed, #{binary() => asobi_zone_spawner:spawn_template()}}.
 spawn_templates_hint(#{just_reloaded := true, lua_state := LuaSt} = State) ->
@@ -918,6 +936,7 @@ put_known_templates(_State, _Templates) ->
 
 %% --- World recovery ---
 
+-doc false.
 -spec on_world_recovered(map(), map()) -> {ok, map()}.
 on_world_recovered(Snapshots, #{lua_state := LuaSt, game_state := GS} = State) ->
     {EncSnap, LuaSt1} = asobi_lua_loader:encode(Snapshots, LuaSt),
@@ -930,6 +949,7 @@ on_world_recovered(Snapshots, #{lua_state := LuaSt, game_state := GS} = State) -
 
 %% --- Terrain & zone lifecycle ---
 
+-doc false.
 -spec terrain_provider(map()) -> {module(), map()} | none.
 terrain_provider(#{lua_state := LuaSt} = State) ->
     %% Optional callback - see generate_world/2's is_defined comment above.
@@ -954,6 +974,7 @@ terrain_provider(Config) when is_map(Config) ->
 terrain_provider(_) ->
     none.
 
+-doc false.
 -spec on_zone_loaded({integer(), integer()}, map()) -> {ok, map(), map()}.
 on_zone_loaded({CX, CY}, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(on_zone_loaded, [CX, CY, GS], LuaSt, ?ZONE_LIFECYCLE_TIMEOUT) of
@@ -982,6 +1003,7 @@ on_zone_loaded({CX, CY}, #{lua_state := LuaSt, game_state := GS} = State) ->
 seed_zone_state(ZoneState) when map_size(ZoneState) =:= 0 -> #{};
 seed_zone_state(ZoneState) -> #{~"game_state" => ZoneState}.
 
+-doc false.
 -spec on_zone_unloaded({integer(), integer()}, map()) -> {ok, map()}.
 on_zone_unloaded({CX, CY}, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(on_zone_unloaded, [CX, CY, GS], LuaSt, ?ZONE_LIFECYCLE_TIMEOUT) of
@@ -1319,6 +1341,7 @@ decode_max_respawns(_) -> infinity.
 %% Called once via asobi_zone's handle_continue, for every zone-creation path
 %% (pre-spawned, lazy, recovered). Re-encodes gameplay state from a prior
 %% snapshot if present; the VM itself is never persisted, only rebuilt here.
+-doc false.
 -spec init_zone_state(map(), term()) -> map().
 init_zone_state(Config, ZoneState00) ->
     %% An empty Lua zone table decodes to [], not #{}; coerce before merging.
@@ -1387,6 +1410,7 @@ init_zone_state(Config, ZoneState00) ->
 %% rebuilt from config on init, so they are intentionally not carried here.
 %% A never-seeded zone (game_state nil) round-trips as null, not #{}, so the
 %% script's `game_state == nil` initialisation guard still fires after recovery.
+-doc false.
 -spec dump_zone_state(map()) -> map().
 dump_zone_state(#{lua_state := LuaSt} = ZoneState) ->
     GameState =

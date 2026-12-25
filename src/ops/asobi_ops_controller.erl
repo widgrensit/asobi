@@ -31,6 +31,7 @@ transaction. See `m:asobi_player_erase`.
 -export([chat_channels/1, chat_messages/1]).
 -export([tournaments/1, tournament/1, notifications/1]).
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, map()}
     | {json, integer(), map(), map()}
@@ -44,16 +45,22 @@ transaction. See `m:asobi_player_erase`.
 %% `channel_id` is the same VARCHAR(255), and the same reasoning.
 -define(MAX_CHANNEL_ID_BYTES, 255).
 
+-doc """
+`GET /api/v1/ops/players`: a page of players, searchable with `q` and filterable
+with `guest`.
+""".
 -spec players(cowboy_req:req()) -> response().
 players(Req) ->
     list(Req, fun asobi_ops_players:query/1, fun asobi_ops_players:project/1).
 
+-doc "`GET /api/v1/ops/players/:id`: one player.".
 -spec player(cowboy_req:req()) -> response().
 player(Req) ->
     lookup(Req, asobi_player, fun asobi_ops_players:project/1).
 
 -doc """
-Erase one player and everything core holds about them. Irreversible.
+`POST /api/v1/ops/players/:id/erase`: erase one player and everything core
+holds about them. Irreversible.
 
 The body must echo the player's `username`, and the echo is checked against
 the row server-side. That guard is not distribution-shaped - the limitation it
@@ -62,20 +69,23 @@ posting on the operator's behalf - so OTP does not dissolve it. It costs one
 comparison and makes an unattended POST insufficient.
 """.
 -spec erase_player(cowboy_req:req()) -> response().
-erase_player(#{bindings := #{~"id" := Id}, auth_data := #{ops_actor := Actor}} = Req) ->
+erase_player(#{bindings := #{~"id" := Id}, auth_data := #{ops_actor := _}} = Req) when
+    is_binary(Id)
+->
     case asobi_ops_params:uuid(Id) of
-        true -> confirmed_erase(Id, echoed_username(Req), Actor);
+        true -> confirmed_erase(Id, echoed_username(Req), ops_actor(Req));
         false -> {asobi_error, ~"ops.invalid_id"}
     end.
 
 -doc """
-Everything core holds about one player, as one JSON object.
+`GET /api/v1/ops/players/:id/export`: everything core holds about one player,
+as one JSON object.
 
 `player_data`, not `read`: a leaderboard view is one thing, and the whole of
 one identified person's record is another.
 """.
 -spec export_player(cowboy_req:req()) -> response().
-export_player(#{bindings := #{~"id" := Id}}) ->
+export_player(#{bindings := #{~"id" := Id}}) when is_binary(Id) ->
     case asobi_ops_params:uuid(Id) of
         true -> exported(asobi_player_export:run(Id));
         false -> {asobi_error, ~"ops.invalid_id"}
@@ -122,7 +132,8 @@ blocker_detail(Table) when is_binary(Table) -> Table;
 blocker_detail(_Blocker) -> ~"unknown".
 
 -doc """
-Erase the unclaimed guests nobody has signed in as since a cutoff.
+`POST /api/v1/ops/players/guests/purge`: erase the unclaimed guests nobody has
+signed in as since a cutoff.
 
 The bulk counterpart to `erase_player/1`, and it takes the same position on
 confirmation from a different angle. One player is confirmed by echoing
@@ -154,9 +165,9 @@ Three optional keys tighten or widen it:
   reason is in the log and the audit row.
 """.
 -spec purge_guests(cowboy_req:req()) -> response().
-purge_guests(#{auth_data := #{ops_actor := Actor}} = Req) ->
+purge_guests(#{auth_data := #{ops_actor := _}} = Req) ->
     case inactive_for(Req) of
-        {ok, Seconds} -> counted(asobi_guest_purge:cutoff(Seconds), Req, Actor);
+        {ok, Seconds} -> counted(asobi_guest_purge:cutoff(Seconds), Req, ops_actor(Req));
         error -> {asobi_error, ~"ops.invalid_cutoff"}
     end.
 
@@ -271,48 +282,59 @@ purge_limit(_Req) ->
 echoed_username(#{json := #{~"username" := Username}}) when is_binary(Username) -> Username;
 echoed_username(_Req) -> undefined.
 
+-doc "`GET /api/v1/ops/matches`: a page of finished match records.".
 -spec matches(cowboy_req:req()) -> response().
 matches(Req) ->
     list(Req, fun asobi_ops_matches:query/1, fun asobi_ops_matches:project/1).
 
+-doc "`GET /api/v1/ops/matches/:id`: one match record.".
 -spec match(cowboy_req:req()) -> response().
 match(Req) ->
     lookup(Req, asobi_match_record, fun asobi_ops_matches:project/1).
 
+-doc "`GET /api/v1/ops/economy/items`: a page of item definitions.".
 -spec economy_items(cowboy_req:req()) -> response().
 economy_items(Req) ->
     list(Req, fun asobi_ops_economy:items_query/1, fun asobi_ops_economy:project_item/1).
 
+-doc "`GET /api/v1/ops/economy/items/:id`: one item definition.".
 -spec economy_item(cowboy_req:req()) -> response().
 economy_item(Req) ->
     lookup(Req, asobi_item_def, fun asobi_ops_economy:project_item/1).
 
+-doc "`GET /api/v1/ops/economy/listings`: a page of store listings.".
 -spec economy_listings(cowboy_req:req()) -> response().
 economy_listings(Req) ->
     list(Req, fun asobi_ops_economy:listings_query/1, fun asobi_ops_economy:project_listing/1).
 
+-doc "`GET /api/v1/ops/economy/listings/:id`: one store listing.".
 -spec economy_listing(cowboy_req:req()) -> response().
 economy_listing(Req) ->
     lookup(Req, asobi_store_listing, fun asobi_ops_economy:project_listing/1).
 
+-doc "`GET /api/v1/ops/tournaments`: a page of tournaments.".
 -spec tournaments(cowboy_req:req()) -> response().
 tournaments(Req) ->
     list(Req, fun asobi_ops_tournaments:query/1, fun asobi_ops_tournaments:project/1).
 
+-doc "`GET /api/v1/ops/tournaments/:id`: one tournament.".
 -spec tournament(cowboy_req:req()) -> response().
 tournament(Req) ->
     lookup(Req, asobi_tournament, fun asobi_ops_tournaments:project/1).
 
+-doc "`GET /api/v1/ops/notifications`: a page of notifications.".
 -spec notifications(cowboy_req:req()) -> response().
 notifications(Req) ->
     list(Req, fun asobi_ops_notifications:query/1, fun asobi_ops_notifications:project/1).
 
+-doc "`GET /api/v1/ops/chat/channels`: a page of the chat channels running on this node.".
 -spec chat_channels(cowboy_req:req()) -> response().
 chat_channels(Req) ->
     rows(Req, fun asobi_ops_chat:channels/1, fun asobi_ops_chat:project_channel/1).
 
 %% The channel id is a free-form string, not a uuid, so it is bounded rather
 %% than shape-checked.
+-doc "`GET /api/v1/ops/chat/channels/:id/messages`: a page of one channel's persisted messages.".
 -spec chat_messages(cowboy_req:req()) -> response().
 chat_messages(#{bindings := #{~"id" := ChannelId}} = Req) when
     is_binary(ChannelId), ChannelId =/= ~"", byte_size(ChannelId) =< ?MAX_CHANNEL_ID_BYTES
@@ -325,18 +347,28 @@ chat_messages(#{bindings := #{~"id" := ChannelId}} = Req) when
 chat_messages(_Req) ->
     {asobi_error, ~"ops.invalid_id"}.
 
+-doc """
+`GET /api/v1/ops/features`: the core version and capabilities and the installed
+extensions. See `m:asobi_ops_features`.
+""".
 -spec features(cowboy_req:req()) -> response().
 features(_Req) ->
     {json, asobi_ops_features:features()}.
 
+-doc "`GET /api/v1/ops/stats`: a snapshot of node health. See `m:asobi_ops_stats`.".
 -spec stats(cowboy_req:req()) -> response().
 stats(_Req) ->
     {json, asobi_ops_stats:collect()}.
 
+-doc """
+`GET /api/v1/ops/leaderboards`: a page of leaderboards, each flagged `live` when
+it has a process.
+""".
 -spec leaderboards(cowboy_req:req()) -> response().
 leaderboards(Req) ->
     rows(Req, fun asobi_ops_leaderboards:boards/1, fun asobi_ops_leaderboards:project_board/1).
 
+-doc "`GET /api/v1/ops/leaderboards/:id/entries`: a page of one board's persisted entries.".
 -spec leaderboard_entries(cowboy_req:req()) -> response().
 leaderboard_entries(#{bindings := #{~"id" := BoardId}} = Req) when
     is_binary(BoardId), BoardId =/= ~"", byte_size(BoardId) =< ?MAX_BOARD_ID_BYTES
@@ -351,6 +383,10 @@ leaderboard_entries(_Req) ->
 
 %% The snapshot is read once and used for both halves of the response, so the
 %% totals and the rows can never describe two different samples.
+-doc """
+`GET /api/v1/ops/matchmaker`: a page of queued tickets plus a `queue` summary,
+both from one snapshot.
+""".
 -spec matchmaker(cowboy_req:req()) -> response().
 matchmaker(Req) ->
     Params = params(Req),
@@ -417,9 +453,14 @@ page(Query, PageSpec, Project) ->
         {error, Reason} -> error_response({query_failed, Reason})
     end.
 
+-spec ops_actor(cowboy_req:req()) -> dynamic().
+ops_actor(#{auth_data := #{ops_actor := Actor}}) -> Actor.
+
 -spec params(cowboy_req:req()) -> asobi_ops_params:params().
-params(#{parsed_qs := Params}) when is_map(Params) -> Params;
-params(_Req) -> #{}.
+params(#{parsed_qs := Params}) when is_map(Params) ->
+    #{K => V || K := V <- Params, is_binary(K), is_binary(V) orelse V =:= true};
+params(_Req) ->
+    #{}.
 
 %% A rejected parameter is the caller's fault and says which one; a failed
 %% read is ours and says nothing beyond that, with the reason in the log.

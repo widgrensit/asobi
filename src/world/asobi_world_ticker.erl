@@ -1,4 +1,13 @@
 -module(asobi_world_ticker).
+
+-moduledoc """
+One world's tick clock. Every `tick_rate` milliseconds it sends the tick to
+each hot zone, and to cold zones every `cold_tick_divisor`th tick (never at
+0). A zone still busy with its previous tick is skipped for that tick. When
+every zone has reported `tick_done/3`, it calls
+`asobi_world_server:post_tick/2`, at most once per tick and never backwards.
+Started inside each `m:asobi_world_instance`.
+""".
 -behaviour(gen_server).
 
 -export([start_link/1]).
@@ -20,22 +29,32 @@
 
 %% --- Public API ---
 
+-doc """
+Starts an unregistered ticker. `Config` may set `tick_rate` (ms, default 50),
+`cold_tick_divisor` (default 10), `tick_sample_interval_ms` (default 1000),
+`world_id`, `world_pid` and `zone_manager`. Ticking starts with
+`set_zones/3` or `set_zone_manager/3`.
+""".
 -spec start_link(map()) -> gen_server:start_ret().
 start_link(Config) ->
     gen_server:start_link(?MODULE, Config, []).
 
+-doc "Reports that a zone has finished tick `TickN`, freeing it for the next one.".
 -spec tick_done(pid(), pid(), non_neg_integer()) -> ok.
 tick_done(TickerPid, ZonePid, TickN) ->
     gen_server:cast(TickerPid, {tick_done, ZonePid, TickN}).
 
+-doc "Replaces the set of zones to tick, all hot, and starts ticking.".
 -spec set_zones(pid(), [pid()], pid()) -> ok.
 set_zones(TickerPid, Zones, WorldPid) ->
     gen_server:cast(TickerPid, {set_zones, Zones, WorldPid}).
 
+-doc "Records the world's zone manager and world server and starts ticking.".
 -spec set_zone_manager(pid(), pid(), pid()) -> ok.
 set_zone_manager(TickerPid, ZoneManagerPid, WorldPid) ->
     gen_server:cast(TickerPid, {set_zone_manager, ZoneManagerPid, WorldPid}).
 
+-doc "The current tick number.".
 -spec get_tick(pid()) -> non_neg_integer().
 get_tick(TickerPid) ->
     case gen_server:call(TickerPid, get_tick) of
@@ -61,20 +80,27 @@ self-healing the old partition-against-the-manager's-list gave for free.
 add_zone(TickerPid, ZonePid) ->
     gen_server:cast(TickerPid, {add_zone, ZonePid}).
 
+-doc "Marks a zone hot, so it is ticked every tick. Registers it if it is new.".
 -spec promote_zone(pid(), pid()) -> ok.
 promote_zone(TickerPid, ZonePid) ->
     gen_server:cast(TickerPid, {promote_zone, ZonePid}).
 
+-doc """
+Marks a zone cold, so it is ticked only every `cold_tick_divisor`th tick.
+Registers it if it is new.
+""".
 -spec demote_zone(pid(), pid()) -> ok.
 demote_zone(TickerPid, ZonePid) ->
     gen_server:cast(TickerPid, {demote_zone, ZonePid}).
 
+-doc "Stops ticking a zone. A zone that dies is dropped without this.".
 -spec remove_zone(pid(), pid()) -> ok.
 remove_zone(TickerPid, ZonePid) ->
     gen_server:cast(TickerPid, {remove_zone, ZonePid}).
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init(map()) -> {ok, map()}.
 init(Config) ->
     %% Hardened here, not at each reader: start_ticking/1 feeds this straight
@@ -143,6 +169,7 @@ non_neg_int(_V) -> 0.
 larger(A, B) when A >= B -> A;
 larger(_A, B) -> B.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call(get_tick, _From, #{tick := Tick} = State) ->
     {reply, Tick, State};
@@ -153,6 +180,7 @@ handle_call(_Request, _From, State) ->
 %% Replaces the set rather than adding to it, which is what "set" has always
 %% meant here - and now that the ticker holds a monitor per zone, the ones it
 %% is dropping have to be released too.
+-doc false.
 handle_cast({set_zones, Zones, WorldPid}, State) when is_list(Zones) ->
     State1 = forget_all(maps:keys(maps:get(zone_monitors, State)), State),
     {noreply, start_ticking(add_all(Zones, State1#{world_pid => WorldPid}))};
@@ -207,6 +235,7 @@ handle_cast(
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(tick, #{running := false} = State) ->
     {noreply, State};

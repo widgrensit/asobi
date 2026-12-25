@@ -1,7 +1,12 @@
 -module(asobi_terrain_store).
--behaviour(gen_server).
 
-%% ETS-backed terrain chunk cache with lazy loading from a provider.
+-moduledoc """
+One world's terrain chunk cache. Chunks are loaded lazily from the world's
+`m:asobi_terrain_provider` on first request and kept in an ETS table. A chunk
+the provider does not have is generated with its optional `generate_chunk/3`
+callback and the world's seed.
+""".
+-behaviour(gen_server).
 
 -export([start_link/1]).
 -export([get_chunk/2, preload_chunks/2, evict_chunk/2, stats/1]).
@@ -9,10 +14,16 @@
 
 %% --- Public API ---
 
+-doc """
+Starts an unregistered store. `Opts` needs `provider`, a `{Module, Args}` pair
+whose `Module:init(Args)` builds the provider state, and may set `seed`
+(default 0).
+""".
 -spec start_link(map()) -> gen_server:start_ret().
 start_link(Opts) ->
     gen_server:start_link(?MODULE, Opts, []).
 
+-doc "The chunk at `Coords`, loading it from the provider on a cache miss.".
 -spec get_chunk(pid(), {integer(), integer()}) ->
     {ok, binary()} | {error, term()}.
 get_chunk(Pid, Coords) ->
@@ -21,14 +32,20 @@ get_chunk(Pid, Coords) ->
         {error, _} = Err -> Err
     end.
 
+-doc """
+Loads every uncached chunk in `CoordsList` into the cache. Asynchronous;
+failures are ignored.
+""".
 -spec preload_chunks(pid(), [{integer(), integer()}]) -> ok.
 preload_chunks(Pid, CoordsList) ->
     gen_server:cast(Pid, {preload, CoordsList}).
 
+-doc "Drops a chunk from the cache. Asynchronous.".
 -spec evict_chunk(pid(), {integer(), integer()}) -> ok.
 evict_chunk(Pid, Coords) ->
     gen_server:cast(Pid, {evict, Coords}).
 
+-doc "Cache statistics: `cached_chunks`, `memory_bytes`, `hits` and `misses`.".
 -spec stats(pid()) -> map().
 stats(Pid) ->
     case gen_server:call(Pid, stats) of
@@ -37,6 +54,7 @@ stats(Pid) ->
 
 %% --- gen_server callbacks ---
 
+-doc false.
 -spec init(map()) -> {ok, map()}.
 init(Opts) ->
     {ProvMod, ProvArgs} = maps:get(provider, Opts),
@@ -51,6 +69,7 @@ init(Opts) ->
         misses => 0
     }}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({get_chunk, Coords}, _From, #{ets_tab := Tab} = State) ->
     case ets:lookup(Tab, Coords) of
@@ -82,6 +101,7 @@ handle_call(stats, _From, #{ets_tab := Tab, hits := H, misses := M} = State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map()}.
 handle_cast({preload, CoordsList}, #{ets_tab := Tab} = State) when is_list(CoordsList) ->
     State1 = preload_chunks_do(CoordsList, Tab, State),
@@ -92,10 +112,12 @@ handle_cast({evict, Coords}, #{ets_tab := Tab} = State) ->
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, #{ets_tab := Tab}) ->
     ets:delete(Tab),

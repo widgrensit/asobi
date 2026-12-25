@@ -1,10 +1,18 @@
 -module(asobi_chat_controller).
+-moduledoc """
+Chat history over HTTP. Live chat runs over the WebSocket; see
+`m:asobi_chat_channel`.
+""".
 
 -export([history/1]).
 
 -define(MAX_HISTORY_LIMIT, 200).
 -define(DEFAULT_HISTORY_LIMIT, 50).
 
+-doc """
+`GET /api/v1/chat/:channel_id/history`: the latest messages on a channel the
+caller may read, oldest first. `limit` defaults to 50, at most 200.
+""".
 -spec history(cowboy_req:req()) -> {json, map()} | {asobi_error, asobi_error:code()}.
 history(
     #{

@@ -25,8 +25,16 @@ Three things live here, and only here:
 
 -export_type([namespace/0, effect/0, vm_kind/0]).
 
+-doc """
+A `game.*` table as its path of names, such as `[~"game", ~"economy"]`.
+""".
 -type namespace() :: [binary(), ...].
+-doc """
+What a `game.*` function does to the world: `write` mutates durable state, fans
+an event out to players or moves a resource; `none` only reads or computes.
+""".
 -type effect() :: write | none.
+-doc "A kind of VM a Lua chunk runs in.".
 -type vm_kind() :: match | world | zone | bot.
 
 %% Parent before child: a table can only be set on a table that already
@@ -45,10 +53,15 @@ Three things live here, and only here:
     [~"game", ~"terrain"]
 ]).
 
+-doc """
+The `game.*` tables the library owns, parents before children, so each table can
+be created after the one it sits in.
+""".
 -spec reserved_namespaces() -> [namespace()].
 reserved_namespaces() ->
     ?RESERVED_NAMESPACES.
 
+-doc "Whether a namespace is one of `reserved_namespaces/0`.".
 -spec is_reserved(namespace()) -> boolean().
 is_reserved(Namespace) ->
     lists:member(Namespace, ?RESERVED_NAMESPACES).
@@ -64,10 +77,12 @@ dot_join([]) -> ~"";
 dot_join([B]) -> B;
 dot_join([B | Rest]) -> <<B/binary, ".", (dot_join(Rest))/binary>>.
 
+-doc "Every `t:effect/0`.".
 -spec effects() -> [effect(), ...].
 effects() ->
     [write, none].
 
+-doc "Every `t:vm_kind/0`.".
 -spec vm_kinds() -> [vm_kind(), ...].
 vm_kinds() ->
     [match, world, zone, bot].

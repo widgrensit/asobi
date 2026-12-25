@@ -61,6 +61,10 @@ the lifetime is capped rather than merely checked.
 %% and this node do not share; a little slack, not an unbounded window.
 -define(CLOCK_SKEW_SECONDS, 60).
 
+-doc """
+A verified token's claims, plus `id`, the token's own MAC, so a caller can
+identify it without keeping the token.
+""".
 -type claims() :: #{
     env := binary(),
     sub := binary(),
@@ -73,6 +77,7 @@ the lifetime is capped rather than merely checked.
     id := binary()
 }.
 
+-doc "The claims `sign/2` signs.".
 -type unsigned() :: #{
     env := binary(),
     sub := binary(),

@@ -1,4 +1,12 @@
 -module(asobi_storage_controller).
+-moduledoc """
+Cloud saves and generic key-value storage over HTTP.
+
+Cloud saves are per-player slots with optimistic versioning. Generic storage
+holds per-player objects in collections, readable by others when their
+`read_perm` is `public`. When storage is disabled (`asobi_storage:enabled/0`)
+every route answers the same 404 as a miss.
+""".
 
 %% This controller is the worked example for the shared error object: it
 %% returns `{asobi_error, Code}` rather than a flat `#{error => Binary}` body
@@ -19,6 +27,7 @@
 %% other value made the row self-DoS unreachable. Whitelist + reject.
 -define(VALID_PERMS, [~"public", ~"owner"]).
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, map()}
     | {json, integer(), map(), map()}
@@ -43,6 +52,7 @@ guarded(Disabled, Handler) ->
 
 %% --- Cloud Saves ---
 
+-doc "`GET /api/v1/saves`: the caller's save slots, with `slot`, `version` and `updated_at`.".
 -spec list_saves(cowboy_req:req()) -> response().
 list_saves(Req) ->
     guarded({asobi_error, ~"save.not_found"}, fun() -> do_list_saves(Req) end).
@@ -53,6 +63,7 @@ do_list_saves(#{auth_data := #{player_id := PlayerId}} = _Req) ->
     {ok, Saves} = asobi_repo:all(Q),
     {json, #{saves => [maps:with([slot, version, updated_at], S) || S <- Saves]}}.
 
+-doc "`GET /api/v1/saves/:slot`: one of the caller's saves.".
 -spec get_save(cowboy_req:req()) -> response().
 get_save(Req) ->
     guarded({asobi_error, ~"save.not_found"}, fun() -> do_get_save(Req) end).
@@ -68,6 +79,10 @@ do_get_save(#{bindings := #{~"slot" := Slot}, auth_data := #{player_id := Player
         {ok, []} -> {asobi_error, ~"save.not_found"}
     end.
 
+-doc """
+`PUT /api/v1/saves/:slot`: write `data` to a slot. A `version` that is not the
+current one answers `save.version_conflict`.
+""".
 -spec put_save(cowboy_req:req()) -> response().
 put_save(Req) ->
     guarded({asobi_error, ~"save.not_found"}, fun() -> do_put_save(Req) end).
@@ -139,6 +154,7 @@ do_put_save(
 %% row these ACL-based case clauses assume.
 -define(PLAYER_SCOPE, {player_id, is_not_nil}).
 
+-doc "`GET /api/v1/storage/:collection/:key`: one object, if the caller may read it.".
 -spec get_storage(cowboy_req:req()) -> response().
 get_storage(Req) ->
     guarded({asobi_error, ~"storage.not_found"}, fun() -> do_get_storage(Req) end).
@@ -178,6 +194,10 @@ do_get_storage(_Req) ->
     %% guard would have turned that 404 into a 500.
     {asobi_error, ~"storage.not_found"}.
 
+-doc """
+`PUT /api/v1/storage/:collection/:key`: write `value` with optional `read_perm`
+and `write_perm` (`owner` or `public`, default `owner`).
+""".
 -spec put_storage(cowboy_req:req()) -> response().
 put_storage(Req) ->
     guarded({asobi_error, ~"storage.not_found"}, fun() -> do_put_storage(Req) end).
@@ -275,6 +295,7 @@ put_storage_checked(Col, Key, PlayerId, Value, ReadPerm, WritePerm) ->
             end
     end.
 
+-doc "`DELETE /api/v1/storage/:collection/:key`: delete one object, if the caller may write it.".
 -spec delete_storage(cowboy_req:req()) -> response().
 delete_storage(Req) ->
     guarded({asobi_error, ~"storage.not_found"}, fun() -> do_delete_storage(Req) end).
@@ -315,6 +336,10 @@ do_delete_storage(_Req) ->
     %% this the guard above turns a 404 into a 500.
     {asobi_error, ~"storage.not_found"}.
 
+-doc """
+`GET /api/v1/storage/:collection`: the objects in a collection the caller may
+read. `limit` defaults to 50, at most 200.
+""".
 -spec list_storage(cowboy_req:req()) -> response().
 list_storage(Req) ->
     guarded({asobi_error, ~"storage.not_found"}, fun() -> do_list_storage(Req) end).

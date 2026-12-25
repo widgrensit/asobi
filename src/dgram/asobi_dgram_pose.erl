@@ -66,8 +66,16 @@ reliable, ordered `world.tick` and only that.
 -define(I16_MAX, 32767).
 -define(DEFAULT_PERIOD, 20).
 
+-doc """
+One pose field: the entity field `name` and the `scale` its value is
+multiplied by before it is rounded to an int16.
+""".
 -type field() :: #{name := binary(), scale := number()}.
 
+-doc """
+The pose fields in bit order, and `period_ticks`, the number of broadcast
+ticks over which every entity's pose is re-sent once.
+""".
 -type manifest() :: #{fields := [field()], period_ticks := pos_integer()}.
 
 -doc """

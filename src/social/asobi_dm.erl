@@ -1,15 +1,20 @@
 -module(asobi_dm).
+-moduledoc """
+Direct messages between two players, built on `m:asobi_chat_channel`.
 
-%% Direct messaging built on the chat channel system.
-%%
-%% DM channel IDs are deterministic: the two player IDs sorted and
-%% joined with a colon. This ensures both players always reference
-%% the same channel regardless of who initiated.
+A conversation's channel id is deterministic: `dm:` followed by the two player
+ids sorted and joined with a colon, so both players reach the same channel
+whoever wrote first.
+""".
 
 -export([send/3, history/3, channel_id/2]).
 
 -define(MAX_DM_CONTENT_BYTES, 2000).
 
+-doc """
+Send a direct message and push it to the recipient as `dm_message`. Fails with
+`blocked`, `content_empty` or `content_too_large` (over 2000 bytes).
+""".
 -spec send(binary(), binary(), binary()) -> ok | {error, term()}.
 send(SenderId, RecipientId, Content) when
     is_binary(SenderId), is_binary(RecipientId), is_binary(Content)
@@ -47,11 +52,16 @@ validate_content(Content) when byte_size(Content) > ?MAX_DM_CONTENT_BYTES ->
 validate_content(_) ->
     ok.
 
+-doc "Up to `Limit` recent messages between two players.".
 -spec history(binary(), binary(), pos_integer()) -> [map()].
 history(PlayerId, OtherPlayerId, Limit) ->
     ChannelId = channel_id(PlayerId, OtherPlayerId),
     asobi_chat_channel:get_history(ChannelId, Limit).
 
+-doc """
+The channel id of the conversation between two players, the same whichever order
+they are given in.
+""".
 -spec channel_id(binary(), binary()) -> binary().
 channel_id(A, B) when A =< B ->
     iolist_to_binary([~"dm:", A, ~":", B]);

@@ -58,7 +58,9 @@ auth posture at runtime.
 
 -export([apply_config/1, modes/0, guest_auth/0]).
 
+-doc "Game modes by name. A value is a mode config map, or the callback module alone.".
 -type modes() :: #{binary() => map() | module()}.
+-doc "The game config a loader hands to `apply_config/1`. A key left out is left alone.".
 -type config() :: #{
     modes => modes(),
     guest_auth => boolean(),

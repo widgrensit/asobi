@@ -1,4 +1,11 @@
 -module(asobi_chat_channel).
+-moduledoc """
+One process per chat channel: fans each message out to the channel's members,
+persists it as an `m:asobi_chat_message` and keeps the last 100 in memory.
+
+A channel starts on first use and stops after 60 seconds idle with no members.
+Who may join is decided by `m:asobi_chat_acl`, not here.
+""".
 -behaviour(gen_server).
 
 -export([start_link/2, join/2, leave/2, send_message/3, get_history/2, channels/0]).
@@ -12,21 +19,28 @@
 -define(IDLE_TIMEOUT_MS, 60000).
 -define(MAX_CHANNELS, 1000).
 
+-doc "Start a channel process. Called by `m:asobi_chat_sup`.".
 -spec start_link(binary(), binary()) -> gen_server:start_ret().
 start_link(ChannelId, ChannelType) ->
     gen_server:start_link(?MODULE, {ChannelId, ChannelType}, []).
 
+-doc """
+Subscribe `Pid` to a channel, starting the channel if needed. Members receive
+`{chat_message, ChannelId, Message}`.
+""".
 -spec join(binary(), pid()) -> ok.
 join(ChannelId, Pid) ->
     ensure_channel(ChannelId),
     pg:join(?PG_SCOPE, {chat, ChannelId}, Pid),
     ok.
 
+-doc "Unsubscribe `Pid` from a channel.".
 -spec leave(binary(), pid()) -> ok.
 leave(ChannelId, Pid) ->
     pg:leave(?PG_SCOPE, {chat, ChannelId}, Pid),
     ok.
 
+-doc "Send `Content` from `SenderId` to a channel, starting the channel if needed.".
 -spec send_message(binary(), binary(), binary()) -> ok.
 send_message(ChannelId, SenderId, Content) ->
     asobi_telemetry:chat_message_sent(ChannelId, SenderId),
@@ -39,6 +53,10 @@ send_message(ChannelId, SenderId, Content) ->
     end,
     ok.
 
+-doc """
+Up to `Limit` of the channel's most recent in-memory messages, oldest first.
+Empty when the channel is not running.
+""".
 -spec get_history(binary(), pos_integer()) -> [map()].
 get_history(ChannelId, Limit) when is_integer(Limit) ->
     case lookup(ChannelId) of
@@ -94,6 +112,7 @@ live_channels(Scope) ->
 members(undefined, _ChannelId) -> 0;
 members(_Scope, ChannelId) -> length(pg:get_members(?PG_SCOPE, {chat, ChannelId})).
 
+-doc false.
 -spec init({binary(), binary()}) -> {ok, map(), pos_integer()}.
 init({ChannelId, ChannelType}) ->
     ets:insert(?REGISTRY, {ChannelId, self()}),
@@ -107,6 +126,7 @@ init({ChannelId, ChannelType}) ->
         },
         ?IDLE_TIMEOUT_MS}.
 
+-doc false.
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map(), pos_integer()}.
 handle_call({history, Limit}, _From, #{buffer := Buffer} = State) when is_integer(Limit) ->
     History = lists:sublist(Buffer, Limit),
@@ -114,6 +134,7 @@ handle_call({history, Limit}, _From, #{buffer := Buffer} = State) when is_intege
 handle_call(_Request, _From, State) ->
     {reply, ok, State, ?IDLE_TIMEOUT_MS}.
 
+-doc false.
 -spec handle_cast(term(), map()) -> {noreply, map(), pos_integer()}.
 handle_cast(
     {message, SenderId, Content},
@@ -145,6 +166,7 @@ handle_cast(
 handle_cast(_Msg, State) ->
     {noreply, State, ?IDLE_TIMEOUT_MS}.
 
+-doc false.
 -spec handle_info(term(), map()) -> {noreply, map(), pos_integer()} | {stop, normal, map()}.
 handle_info(timeout, #{channel_id := ChannelId} = State) ->
     %% F-16: stop only if there are zero live joiners; otherwise keep
@@ -156,6 +178,7 @@ handle_info(timeout, #{channel_id := ChannelId} = State) ->
 handle_info(_Info, State) ->
     {noreply, State, ?IDLE_TIMEOUT_MS}.
 
+-doc false.
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, #{channel_id := ChannelId}) ->
     try

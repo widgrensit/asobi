@@ -1,13 +1,23 @@
 -module(asobi_iap_transaction).
+-moduledoc """
+Kura schema for verified in-app purchase receipts.
+
+One row per provider transaction, unique on `provider` and `transaction_id`, so
+a receipt cannot be redeemed twice. `player_id` is nullable so an erased
+player's receipts survive for refund and chargeback disputes. See the [In-app
+purchases](iap.md) guide.
+""".
 -behaviour(kura_schema).
 
 -include_lib("kura/include/kura.hrl").
 
 -export([table/0, fields/0, associations/0, indexes/0, generate_id/0, changeset/2]).
 
+-doc false.
 -spec table() -> binary().
 table() -> ~"iap_transactions".
 
+-doc false.
 -spec fields() -> [#kura_field{}].
 fields() ->
     [
@@ -34,6 +44,7 @@ fields() ->
 %%
 %% No `on_delete`: the constraint was created without one, so declaring anything
 %% else here would generate a migration altering a live financial table.
+-doc false.
 -spec associations() -> [#kura_assoc{}].
 associations() ->
     [
@@ -42,6 +53,7 @@ associations() ->
         }
     ].
 
+-doc false.
 -spec indexes() -> [{[atom()], map()}].
 indexes() ->
     [
@@ -49,9 +61,14 @@ indexes() ->
         {[player_id], #{}}
     ].
 
+-doc false.
 -spec generate_id() -> binary().
 generate_id() -> asobi_id:generate().
 
+-doc """
+Casts `player_id`, `provider`, `transaction_id`, `original_transaction_id` and
+`product_id`, and requires the first three.
+""".
 -spec changeset(map(), map()) -> #kura_changeset{}.
 changeset(Data, Params) ->
     CS = kura_changeset:cast(?MODULE, Data, Params, [

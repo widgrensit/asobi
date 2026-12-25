@@ -61,6 +61,12 @@ function on_phase_ended(phase_name, state)   -- return updated state
 -define(VOTE_TIMEOUT, 200).
 -define(PHASE_TIMEOUT, 200).
 
+-doc """
+The `asobi_match` init callback. Loads `lua_script` from `Config` with the
+`game.*` API installed, then calls the script's `init(config)` with
+`game_config` and keeps the table it returns as the game state. Raises if the
+script is missing, fails to load, or `init` fails or returns nothing.
+""".
 -spec init(map()) -> {ok, map()}.
 init(Config) ->
     ScriptPath =
@@ -119,6 +125,7 @@ init(Config) ->
             erlang:error({lua_load_failed, ScriptPath, Reason})
     end.
 
+-doc false.
 -spec join(binary(), map()) -> {ok, map()} | {error, term()}.
 join(PlayerId, State) ->
     join(PlayerId, #{}, State).
@@ -208,6 +215,7 @@ refusal_reason([], _LuaSt) ->
 is_printable_ascii(Bin) ->
     lists:all(fun(B) -> B >= 32 andalso B =< 126 end, binary_to_list(Bin)).
 
+-doc false.
 -spec leave(binary(), map()) -> {ok, map()}.
 leave(PlayerId, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(leave, [PlayerId, GS], LuaSt, ?LEAVE_TIMEOUT) of
@@ -218,6 +226,7 @@ leave(PlayerId, #{lua_state := LuaSt, game_state := GS} = State) ->
             {ok, State}
     end.
 
+-doc false.
 -spec handle_input(binary(), map(), map()) -> {ok, map()}.
 handle_input(PlayerId, Input, #{lua_state := LuaSt, game_state := GS} = State) ->
     {EncInput, LuaSt1} = asobi_lua_loader:encode(Input, LuaSt),
@@ -236,6 +245,7 @@ handle_input(PlayerId, Input, #{lua_state := LuaSt, game_state := GS} = State) -
             {ok, State1}
     end.
 
+-doc false.
 -spec tick(map()) -> {ok, map()} | {finished, map(), map()}.
 tick(State0) ->
     %% #426: same per-tick Luerl leak as the zone path. #536: collected ahead
@@ -259,6 +269,7 @@ tick(State0) ->
             {ok, State}
     end.
 
+-doc false.
 -spec get_state(binary(), map()) -> map().
 get_state(PlayerId, #{lua_state := LuaSt, game_state := GS} = _State) ->
     case asobi_lua_loader:call(get_state, [PlayerId, GS], LuaSt, ?GET_STATE_TIMEOUT) of
@@ -268,6 +279,7 @@ get_state(PlayerId, #{lua_state := LuaSt, game_state := GS} = _State) ->
             #{}
     end.
 
+-doc false.
 -spec vote_requested(map()) -> {ok, map()} | none.
 vote_requested(#{lua_state := LuaSt, game_state := GS}) ->
     case asobi_lua_loader:call(vote_requested, [GS], LuaSt, ?VOTE_TIMEOUT) of
@@ -347,6 +359,7 @@ atomise_keys([Key | Rest], Map) ->
             atomise_keys(Rest, Map)
     end.
 
+-doc false.
 -spec vote_resolved(binary(), map(), map()) -> {ok, map()}.
 vote_resolved(Template, Result, #{lua_state := LuaSt, game_state := GS} = State) ->
     {EncResult, LuaSt1} = asobi_lua_loader:encode(Result, LuaSt),
@@ -367,6 +380,7 @@ vote_resolved(Template, Result, #{lua_state := LuaSt, game_state := GS} = State)
 %% from every Lua match script, despite asobi_match:phases/1 documenting
 %% support for "Erlang match games and Lua world games" alike.
 
+-doc false.
 -spec phases(map()) -> [map()].
 phases(#{lua_state := LuaSt} = State) ->
     %% Optional callback - asobi_lua_loader:call/4 cannot tell "never defined"
@@ -401,6 +415,7 @@ phases(Config) when is_map(Config) ->
 %% matches any map carrying lua_state, the second - `is_map(Config)` -
 %% catches every other map), so a third clause would be unreachable dead code.
 
+-doc false.
 -spec on_phase_started(binary(), map()) -> {ok, map()}.
 on_phase_started(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(on_phase_started, [PhaseName, GS], LuaSt, ?PHASE_TIMEOUT) of
@@ -410,6 +425,7 @@ on_phase_started(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
             {ok, State}
     end.
 
+-doc false.
 -spec on_phase_ended(binary(), map()) -> {ok, map()}.
 on_phase_ended(PhaseName, #{lua_state := LuaSt, game_state := GS} = State) ->
     case asobi_lua_loader:call(on_phase_ended, [PhaseName, GS], LuaSt, ?PHASE_TIMEOUT) of

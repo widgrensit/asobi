@@ -49,12 +49,18 @@ stat-ing an absent directory on every request.
 -define(DIR, "console").
 -define(MANIFEST, "manifest.json").
 
+-doc "One static file of the bundle: its contents, MIME type and ETag.".
 -type asset() :: #{body := binary(), mime := binary(), etag := binary()}.
+-doc """
+The resolved bundle: the entry script, its stylesheets, and every asset by file
+name.
+""".
 -type bundle() :: #{
     script := binary(),
     styles := [binary()],
     assets := #{binary() => asset()}
 }.
+-doc "Why the bundle could not be resolved.".
 -type problem() ::
     {bundle_app_unavailable, term()}
     | {manifest_unreadable, term()}

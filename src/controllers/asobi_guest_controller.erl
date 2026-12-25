@@ -1,24 +1,25 @@
 -module(asobi_guest_controller).
+-moduledoc """
+Guest sign-in: a device-generated `device_id` and `device_secret` stand in for
+credentials.
 
-%% Anonymous/guest auth, modelled as a "guest" provider identity parallel to
-%% the OAuth providers (asobi_oauth_controller). A client presents a
-%% device-generated {device_id, device_secret}; the server creates a player on
-%% first presentation and resumes the SAME player on later presentations. The
-%% secret is verified against a salted+peppered HMAC stored in the identity's
-%% provider_metadata (see provider=guest metadata: salt/key_id/verifier/revoked,
-%% base64) - the secret itself is never stored or logged.
-%%
-%% Opt-in: disabled unless `asobi_game_config:guest_auth/0` is true AND a
-%% `guest_verifier_pepper` is configured; both missing/false fail closed. The
-%% flag itself has two layers, the operator's `sys.config` key over the game's
-%% declaration (ADR 0014). Upgrade to a real account:
-%% POST /auth/guest/upgrade (username+password, revokes the device verifier) or
-%% the existing /auth/link path (OAuth). Guardian + beam-security-reviewer gate.
-%%
-%% Deleting a guest is not here: it is `DELETE /api/v1/players/me`
-%% (`asobi_player_controller:erase_self/1`), because a player erasing their own
-%% account is not a guest-shaped problem. A guest is just the case with no
-%% credential to re-confirm (asobi#419).
+The guest is a provider identity parallel to the OAuth providers
+(`m:asobi_oauth_controller`). The first presentation creates a player and later
+ones resume the same player. The secret is verified against a salted and
+peppered HMAC kept in the identity's `provider_metadata`; the secret itself is
+never stored or logged.
+
+Opt-in: disabled unless `asobi_game_config:guest_auth/0` is true and a
+`guest_verifier_pepper` is configured, failing closed otherwise. The flag has
+two layers, the operator's `sys.config` key over the game's declaration (ADR
+0014). A guest becomes a real account through `upgrade/1` or through
+`asobi_oauth_controller:link/1`.
+
+Deleting a guest is not here: it is `POST /api/v1/players/me/erase`
+(`asobi_player_controller:erase_self/1`), because a player erasing their own
+account is not a guest-shaped problem. A guest is just the case with no
+credential to re-confirm (asobi#419).
+""".
 
 -export([authenticate/1, upgrade/1, enabled/0]).
 
@@ -29,6 +30,7 @@
 -include_lib("kernel/include/logger.hrl").
 -include_lib("kura/include/kura.hrl").
 
+-doc "What an action returns to Nova.".
 -type response() ::
     {json, integer(), map(), map()}
     | {asobi_error, asobi_error:code()}
@@ -46,6 +48,11 @@
 -define(DEFAULT_UNLINKED_CAP, 100000).
 -define(RATE_LIMITED_HINT_SECONDS, 5).
 
+-doc """
+`POST /api/v1/auth/guest`: sign in with `device_id` and `device_secret`,
+creating the guest player on first presentation. Answers `guest.disabled` when
+guest auth is off.
+""".
 -spec authenticate(cowboy_req:req()) -> response().
 authenticate(#{json := #{~"device_id" := DeviceId, ~"device_secret" := Secret}} = _Req) when
     is_binary(DeviceId), is_binary(Secret)
@@ -71,6 +78,10 @@ authenticate(_Req) ->
 %% credentials. Authenticated as the guest (auth_data from the resumed token,
 %% so it can only upgrade the caller's own player); revokes the device verifier
 %% so the device secret can no longer log into the now-claimed account.
+-doc """
+`POST /api/v1/auth/guest/upgrade`: claim the caller's unclaimed guest account
+with a `username` and `password`, revoking the device secret.
+""".
 -spec upgrade(cowboy_req:req()) -> response().
 upgrade(
     #{

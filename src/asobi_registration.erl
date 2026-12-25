@@ -1,23 +1,35 @@
 -module(asobi_registration).
+-moduledoc """
+The signup posture: whether a public create path may mint a new player.
+
+The posture has two layers. `registration` is the operator's key from
+`sys.config` and wins whenever it is set; `script_registration` is what the
+loaded game declared (see `m:asobi_game_config`). A game bundle can therefore
+choose a posture for a deployment that states none, and can never widen one
+that does. Unset, or an unrecognised value, means `open`.
+""".
 
 -include_lib("kernel/include/logger.hrl").
 
 -export([mode/0, check/1, log_mode/0]).
 
+-doc """
+A registration mode: `open` allows every signup path, `oauth_only` refuses
+password registration, `closed` refuses all of them.
+""".
 -type mode() :: open | oauth_only | closed.
+-doc "A signup path.".
 -type kind() :: password | oauth | guest.
 
 -export_type([mode/0, kind/0]).
 
-%% Registration posture has two layers, composed the way ADR 0006 composes the
-%% mode registry: `registration` is the operator's key from sys.config and wins
-%% whenever it is set, `script_registration` is what the loaded game declared
-%% (asobi_lua#122 - an engine-hosted game has no sys.config to edit, so without
-%% a script layer every hosted game silently ran `open`). A game bundle can
-%% therefore choose a posture for a deployment that states none, and can never
-%% widen one that does. See ADR 0002 for why `open` is the default and why an
-%% unrecognised value falls to `open`. mode/0 is on the per-request create path
-%% and stays silent; log_mode/0 emits the invalid-value signal once at boot.
+-doc """
+The effective registration mode.
+
+The operator's `registration` key wins when set, then the game's
+`script_registration`, then `open`. An unrecognised value reads as `open`
+silently; `log_mode/0` reports it once at boot.
+""".
 -spec mode() -> mode().
 mode() ->
     case classify() of
@@ -38,10 +50,15 @@ classify_value(oauth_only) -> {ok, oauth_only};
 classify_value(closed) -> {ok, closed};
 classify_value(Other) -> {invalid, Other}.
 
-%% Whether a create path may mint a new player. `closed` freezes every public
-%% signup path (password, oauth-first-time, guest-first-time); `oauth_only`
-%% blocks only password registration and leaves guest signup to its own
-%% `guest_auth` toggle (asobi#158).
+-doc """
+Whether a create path of the given kind may mint a new player under the current
+mode.
+
+`closed` denies every public signup path (password, first-time OAuth, first-time
+guest) with `registration_closed`; `oauth_only` denies only password
+registration, with `password_registration_disabled`, and leaves guest signup to
+its own `guest_auth` toggle.
+""".
 -spec check(kind()) -> ok | {deny, binary()}.
 check(Kind) -> check(mode(), Kind).
 
@@ -52,9 +69,12 @@ check(oauth_only, password) -> {deny, ~"password_registration_disabled"};
 check(oauth_only, oauth) -> ok;
 check(oauth_only, guest) -> ok.
 
-%% Announce the active mode once at boot. An unrecognised value is surfaced at
-%% error level so an operator sees that their intended posture did not take
-%% effect (it silently fails to `open`).
+-doc """
+Logs the active mode once at boot.
+
+An unrecognised value is logged at error level, so an operator sees that the
+intended posture did not take effect and `open` is in force.
+""".
 -spec log_mode() -> ok.
 log_mode() ->
     case classify() of
