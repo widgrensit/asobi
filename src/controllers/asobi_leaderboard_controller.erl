@@ -32,7 +32,8 @@ submit(
         true ->
             Score =
                 case maps:get(~"score", Params) of
-                    S when is_number(S) -> S;
+                    S when is_integer(S) -> S;
+                    S when is_float(S) -> trunc(S);
                     _ -> 0
                 end,
             SubScore = maps:get(~"sub_score", Params, 0),
@@ -71,7 +72,7 @@ client_submit_allowed(BoardId) ->
 
 %% --- Internal ---
 
--spec format_entries(binary(), [{binary(), integer(), pos_integer()}]) -> [map()].
+-spec format_entries(binary(), [{binary(), number(), pos_integer()}]) -> [map()].
 format_entries(BoardId, Entries) ->
     [
         #{

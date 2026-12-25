@@ -8,6 +8,7 @@
 -export([
     submit_score/1,
     submit_score_disabled/1,
+    submit_float_score/1,
     get_top/1,
     get_top_with_limit/1,
     get_around/1,
@@ -30,7 +31,8 @@ groups() ->
             get_around,
             ops_board_listing,
             ops_board_entries_are_ranked_across_pages,
-            ops_board_entries_reject_unknown_sort
+            ops_board_entries_reject_unknown_sort,
+            submit_float_score
         ]}
     ].
 
@@ -169,6 +171,25 @@ submit_score(Config) ->
         end,
         lists:zip(Players, Scores)
     ),
+    Config.
+
+%% The score column is bigint and asobi_leaderboard_server:submit/3 takes an
+%% integer; a float reaching it failed every flush. Truncated, as the Lua
+%% submit path does.
+submit_float_score(Config) ->
+    {board_id, BoardId} = lists:keyfind(board_id, 1, Config),
+    {player1_token, Token} = lists:keyfind(player1_token, 1, Config),
+    true = is_binary(BoardId),
+    true = is_binary(Token),
+    Path = "/api/v1/leaderboards/" ++ binary_to_list(BoardId),
+    {ok, Resp} = nova_test:post(
+        Path, #{headers => auth(Token), json => #{~"score" => 1000.9}}, Config
+    ),
+    ?assertStatus(200, Resp),
+    ?assertJson(#{~"score" := 1000, ~"rank" := 1}, Resp),
+    {ok, Top} = nova_test:get(Path, #{headers => auth(Token)}, Config),
+    #{~"entries" := [First | _]} = nova_test:json(Top),
+    ?assertMatch(#{~"score" := 1000}, First),
     Config.
 
 get_top(Config) ->
